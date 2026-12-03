@@ -188,3 +188,21 @@ foo.bar[0] = 1
 """
     with pytest.raises(AscconvParseError):
         out = parse_ascconv_text(val_then_list)
+
+
+def test_literal_values():
+    in_text = """\
+lCount = 3
+dRatio = 0.5
+lOffset = -4
+dShift = -0.25
+tName = ""ep2d_bold""
+"""
+    out = parse_ascconv_text(in_text, delimiter='""')
+    assert out == {"lCount": 3, "dRatio": 0.5, "lOffset": -4, "dShift": -0.25, "tName": "ep2d_bold"}
+
+
+def test_unexpected_values():
+    for unexpected_value in ("[1]", "-foo", '-"text"', "None"):
+        with pytest.raises(AscconvParseError):
+            parse_ascconv_text(f"foo = {unexpected_value}\n")
