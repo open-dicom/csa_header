@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its tag numbers. It finds the CSA block from its private creator (`SIEMENS CSA HEADER`), as nibabel's
   `get_csa_header()` does, and returns `None` when the dataset has no such header. Suggested by
   [@matthew-brett](https://github.com/matthew-brett) in [#16](https://github.com/open-dicom/csa_header/issues/16).
+- **`CsaAsciiHeader.from_dicom()`**: read the MR protocol of Siemens XA Enhanced DICOMs (syngo MR XA30, XA60 and
+  later). These have no binary CSA headers: the protocol is XProtocol text in `SharedFunctionalGroupsSequence`.
+  Reported by [@bpinsard](https://github.com/bpinsard) in [#31](https://github.com/open-dicom/csa_header/issues/31).
+  The test fixtures are trimmed from Chris Rorden's
+  [dcm_qa_xa30](https://github.com/neurolabusc/dcm_qa_xa30) and [dcm_qa_xa60](https://github.com/neurolabusc/dcm_qa_xa60)
+  datasets.
+- `CsaAsciiHeader` can now be imported from `csa_header` directly.
 
 ### Changed
 - **Python 3.10 or newer is now required.** Python 3.9 reached end of life in October 2025, and GitHub's current

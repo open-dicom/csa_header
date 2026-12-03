@@ -7,6 +7,7 @@ see `this
 `NiBabel <https://nipy.org/nibabel/index.html>`_ article.
 """
 
+from csa_header.ascii import CsaAsciiHeader
 from csa_header.header import CsaHeader
 
-__all__ = ["CsaHeader"]
+__all__ = ["CsaAsciiHeader", "CsaHeader"]

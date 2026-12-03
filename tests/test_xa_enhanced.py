@@ -1,257 +1,186 @@
-"""Tests for XA Enhanced DICOM support (Issue #31)."""
+"""Tests for reading the MR protocol of XA Enhanced DICOMs (issue #31)."""
 
 from __future__ import annotations
 
 from unittest import TestCase
 
 import pydicom
+from pydicom.dataset import Dataset
+from pydicom.sequence import Sequence
 
-from csa_header.ascii import CsaAsciiHeader
-from csa_header.header import CsaHeader
+from csa_header import CsaAsciiHeader, CsaHeader
+from csa_header.exceptions import CsaReadError
 from tests.fixtures import XA30_SAMPLE_DICOM, XA60_SAMPLE_DICOM
 
+#: Siemens' private group and creator for the XA "SDS" elements.
+SDS_GROUP = 0x0021
+SDS_CREATOR = "SIEMENS MR SDS 01"
 
-class XAEnhancedDetectionTestCase(TestCase):
-    """Tests for XA Enhanced DICOM format detection."""
+#: Element offsets of the MR protocol sequence, (0021,10FE), and of its XProtocol text, (0021,1019).
+PROTOCOL_SEQUENCE_OFFSET = 0xFE
+XPROTOCOL_OFFSET = 0x19
 
-    def setUp(self):
-        """Load XA Enhanced DICOM test files."""
-        self.xa30_dcm = pydicom.dcmread(XA30_SAMPLE_DICOM)
-        self.xa60_dcm = pydicom.dcmread(XA60_SAMPLE_DICOM)
+#: The only top-level attributes the trimmed fixtures may carry (see tests/files/xa_enhanced/README.md).
+FIXTURE_KEYWORDS = {
+    "SOPClassUID",
+    "SOPInstanceUID",
+    "Modality",
+    "Manufacturer",
+    "ManufacturerModelName",
+    "SoftwareVersions",
+    "SharedFunctionalGroupsSequence",
+}
 
-    def test_xa30_has_shared_functional_groups_sequence(self):
-        """Test that XA30 DICOM has SharedFunctionalGroupsSequence."""
-        self.assertIn("SharedFunctionalGroupsSequence", self.xa30_dcm)
-
-    def test_xa60_has_shared_functional_groups_sequence(self):
-        """Test that XA60 DICOM has SharedFunctionalGroupsSequence."""
-        self.assertIn("SharedFunctionalGroupsSequence", self.xa60_dcm)
-
-    def test_xa30_does_not_have_standard_csa_tags(self):
-        """Test that XA30 DICOM does not have standard CSA tags."""
-        self.assertNotIn((0x0029, 0x1010), self.xa30_dcm)
-        self.assertNotIn((0x0029, 0x1020), self.xa30_dcm)
-
-    def test_xa60_does_not_have_standard_csa_tags(self):
-        """Test that XA60 DICOM does not have standard CSA tags."""
-        self.assertNotIn((0x0029, 0x1010), self.xa60_dcm)
-        self.assertNotIn((0x0029, 0x1020), self.xa60_dcm)
-
-    def test_xa30_has_xprotocol_data(self):
-        """Test that XA30 DICOM has XProtocol data in the expected location."""
-        sds = self.xa30_dcm.SharedFunctionalGroupsSequence[0]
-        self.assertIn((0x0021, 0x10FE), sds)
-
-        mrprot_seq = sds[(0x0021, 0x10FE)]
-        self.assertIsNotNone(mrprot_seq.value)
-        self.assertGreater(len(mrprot_seq.value), 0)
-
-        mrprot_item = mrprot_seq.value[0]
-        self.assertIn((0x0021, 0x1019), mrprot_item)
-
-        protocol_data = mrprot_item[(0x0021, 0x1019)].value
-        self.assertIsNotNone(protocol_data)
-        self.assertIsInstance(protocol_data, bytes)
-
-    def test_xa60_has_xprotocol_data(self):
-        """Test that XA60 DICOM has XProtocol data in the expected location."""
-        sds = self.xa60_dcm.SharedFunctionalGroupsSequence[0]
-        self.assertIn((0x0021, 0x10FE), sds)
-
-        mrprot_seq = sds[(0x0021, 0x10FE)]
-        mrprot_item = mrprot_seq.value[0]
-        self.assertIn((0x0021, 0x1019), mrprot_item)
-
-        protocol_data = mrprot_item[(0x0021, 0x1019)].value
-        self.assertIsNotNone(protocol_data)
+#: Expected protocol values of each fixture, keyed by fixture path.
+EXPECTED_PROTOCOLS = {
+    XA30_SAMPLE_DICOM: {"software": "syngo MR XA30", "protocol_name": "anat-T1w_acq-tfl", "n_slices": 1},
+    XA60_SAMPLE_DICOM: {"software": "syngo MR XA60", "protocol_name": "localizer", "n_slices": 13},
+}
 
 
-class XAEnhancedExtractionTestCase(TestCase):
-    """Tests for XA Enhanced XProtocol data extraction."""
-
-    def setUp(self):
-        """Load XA Enhanced DICOM test files."""
-        self.xa30_dcm = pydicom.dcmread(XA30_SAMPLE_DICOM)
-        self.xa60_dcm = pydicom.dcmread(XA60_SAMPLE_DICOM)
-
-    def test_extract_xa_enhanced_protocol_xa30(self):
-        """Test extracting XProtocol from XA30 DICOM."""
-        protocol = CsaHeader._extract_xa_enhanced_protocol(self.xa30_dcm)
-        self.assertIsNotNone(protocol)
-        self.assertIsInstance(protocol, bytes)
-        self.assertGreater(len(protocol), 0)
-
-        # Check that it starts with XProtocol marker
-        self.assertTrue(protocol.startswith(b"<XProtocol>"))
-
-    def test_extract_xa_enhanced_protocol_xa60(self):
-        """Test extracting XProtocol from XA60 DICOM."""
-        protocol = CsaHeader._extract_xa_enhanced_protocol(self.xa60_dcm)
-        self.assertIsNotNone(protocol)
-        self.assertIsInstance(protocol, bytes)
-        self.assertGreater(len(protocol), 0)
-        self.assertTrue(protocol.startswith(b"<XProtocol>"))
-
-    def test_extract_xa_enhanced_protocol_returns_none_for_standard_dicom(self):
-        """Test that extraction returns None for non-XA Enhanced DICOMs."""
-        # Create a minimal DICOM dataset without SharedFunctionalGroupsSequence
-        standard_dcm = pydicom.Dataset()
-        result = CsaHeader._extract_xa_enhanced_protocol(standard_dcm)
-        self.assertIsNone(result)
+def read_xprotocol(dataset: Dataset) -> bytes:
+    """Return a fixture's raw XProtocol bytes, read by tag rather than by csa_header."""
+    shared_group = dataset.SharedFunctionalGroupsSequence[0]
+    return shared_group[(SDS_GROUP, 0x10FE)].value[0][(SDS_GROUP, 0x1019)].value
 
 
-class XAEnhancedFromDicomTestCase(TestCase):
-    """Tests for CsaHeader.from_dicom() with XA Enhanced DICOMs."""
+def make_xa_dataset(
+    *,
+    with_protocol_sequence: bool = True,
+    with_protocol_item: bool = True,
+    protocol: bytes | None = b"### ASCCONV BEGIN ###\nsSliceArray.lSize = 3\n### ASCCONV END ###",
+) -> Dataset:
+    """Build a dataset shaped like an XA Enhanced DICOM, with parts optionally missing."""
+    protocol_item = Dataset()
+    if protocol is not None:
+        protocol_item.private_block(SDS_GROUP, SDS_CREATOR, create=True).add_new(XPROTOCOL_OFFSET, "OB", protocol)
 
-    def setUp(self):
-        """Load XA Enhanced DICOM test files."""
-        self.xa30_dcm = pydicom.dcmread(XA30_SAMPLE_DICOM)
-        self.xa60_dcm = pydicom.dcmread(XA60_SAMPLE_DICOM)
+    shared_group = Dataset()
+    if with_protocol_sequence:
+        protocol_items = [protocol_item] if with_protocol_item else []
+        shared_block = shared_group.private_block(SDS_GROUP, SDS_CREATOR, create=True)
+        shared_block.add_new(PROTOCOL_SEQUENCE_OFFSET, "SQ", Sequence(protocol_items))
 
-    def test_from_dicom_xa30_returns_csa_ascii_header(self):
-        """Test that from_dicom returns CsaAsciiHeader for XA30 files."""
-        result = CsaHeader.from_dicom(self.xa30_dcm, "image")
-        self.assertIsNotNone(result)
-        self.assertIsInstance(result, CsaAsciiHeader)
-
-    def test_from_dicom_xa60_returns_csa_ascii_header(self):
-        """Test that from_dicom returns CsaAsciiHeader for XA60 files."""
-        result = CsaHeader.from_dicom(self.xa60_dcm, "image")
-        self.assertIsNotNone(result)
-        self.assertIsInstance(result, CsaAsciiHeader)
-
-    def test_from_dicom_xa30_with_series_type(self):
-        """Test from_dicom with 'series' type for XA30 (should still work)."""
-        # XA Enhanced stores protocol in one place, type is ignored
-        result = CsaHeader.from_dicom(self.xa30_dcm, "series")
-        self.assertIsNotNone(result)
-        self.assertIsInstance(result, CsaAsciiHeader)
-
-    def test_from_dicom_xa60_with_series_type(self):
-        """Test from_dicom with 'series' type for XA60 (should still work)."""
-        result = CsaHeader.from_dicom(self.xa60_dcm, "series")
-        self.assertIsNotNone(result)
-        self.assertIsInstance(result, CsaAsciiHeader)
+    dataset = Dataset()
+    dataset.SharedFunctionalGroupsSequence = Sequence([shared_group])
+    return dataset
 
 
-class XAEnhancedParsingTestCase(TestCase):
-    """Tests for parsing XA Enhanced XProtocol data."""
+class XAEnhancedFixturesTestCase(TestCase):
+    """Tests that the trimmed fixtures have the shape the other tests rely on."""
 
-    def setUp(self):
-        """Load and extract XA Enhanced headers."""
-        self.xa30_dcm = pydicom.dcmread(XA30_SAMPLE_DICOM)
-        self.xa60_dcm = pydicom.dcmread(XA60_SAMPLE_DICOM)
+    def test_fixtures_carry_only_the_kept_attributes(self):
+        """Test that no patient, site, date or pixel data has crept into the fixtures."""
+        for path in EXPECTED_PROTOCOLS:
+            with self.subTest(fixture=path.name):
+                dataset = pydicom.dcmread(path)
+                self.assertEqual({element.keyword for element in dataset}, FIXTURE_KEYWORDS)
 
-        self.xa30_header = CsaHeader.from_dicom(self.xa30_dcm, "image")
-        self.xa60_header = CsaHeader.from_dicom(self.xa60_dcm, "image")
+    def test_fixtures_are_xa_enhanced_without_csa_headers(self):
+        """Test that the fixtures hold XProtocol data and no binary CSA block."""
+        for path, expected in EXPECTED_PROTOCOLS.items():
+            with self.subTest(fixture=path.name):
+                dataset = pydicom.dcmread(path)
+                self.assertEqual(dataset.SoftwareVersions, expected["software"])
+                self.assertNotIn("SIEMENS CSA HEADER", dataset.private_creators(0x0029))
+                self.assertTrue(read_xprotocol(dataset).startswith(b"<XProtocol>"))
 
-    def test_xa30_parsing_succeeds(self):
-        """Test that XA30 XProtocol data can be parsed."""
-        self.assertIsNotNone(self.xa30_header)
-        parsed = self.xa30_header.parsed
-        self.assertIsInstance(parsed, dict)
-        self.assertGreater(len(parsed), 0)
 
-    def test_xa60_parsing_succeeds(self):
-        """Test that XA60 XProtocol data can be parsed."""
-        self.assertIsNotNone(self.xa60_header)
-        parsed = self.xa60_header.parsed
-        self.assertIsInstance(parsed, dict)
-        self.assertGreater(len(parsed), 0)
+class CsaAsciiHeaderFromDicomTestCase(TestCase):
+    """Tests for CsaAsciiHeader.from_dicom() on the XA30 and XA60 fixtures."""
 
-    def test_xa30_parsed_contains_expected_keys(self):
-        """Test that XA30 parsed data contains expected protocol keys."""
-        parsed = self.xa30_header.parsed
+    def test_returns_csa_ascii_header(self):
+        """Test that from_dicom() returns a CsaAsciiHeader for XA Enhanced files."""
+        for path in EXPECTED_PROTOCOLS:
+            with self.subTest(fixture=path.name):
+                self.assertIsInstance(CsaAsciiHeader.from_dicom(pydicom.dcmread(path)), CsaAsciiHeader)
 
-        # Check for common protocol parameters
-        self.assertIn("sSliceArray", parsed)
-        self.assertIsInstance(parsed["sSliceArray"], dict)
-        self.assertIn("lSize", parsed["sSliceArray"])
+    def test_parses_the_protocol(self):
+        """Test that the parsed protocol has the fixture's protocol name and slice count."""
+        for path, expected in EXPECTED_PROTOCOLS.items():
+            with self.subTest(fixture=path.name):
+                protocol_header = CsaAsciiHeader.from_dicom(pydicom.dcmread(path))
+                parsed = protocol_header.parsed
+                self.assertEqual(parsed["tProtocolName"], expected["protocol_name"])
+                self.assertEqual(parsed["sSliceArray"]["lSize"], expected["n_slices"])
+                self.assertEqual(protocol_header.n_slices, expected["n_slices"])
 
-    def test_xa60_parsed_contains_expected_keys(self):
-        """Test that XA60 parsed data contains expected protocol keys."""
-        parsed = self.xa60_header.parsed
-        self.assertIn("sSliceArray", parsed)
-        self.assertIsInstance(parsed["sSliceArray"], dict)
+    def test_matches_parsing_the_element_directly(self):
+        """Test that from_dicom() parses the same bytes as reading the element by tag."""
+        for path in EXPECTED_PROTOCOLS:
+            with self.subTest(fixture=path.name):
+                dataset = pydicom.dcmread(path)
+                direct = CsaAsciiHeader(read_xprotocol(dataset)).parsed
+                self.assertEqual(CsaAsciiHeader.from_dicom(dataset).parsed, direct)
 
-    def test_xa30_slice_array_data(self):
-        """Test accessing specific XA30 protocol data."""
-        parsed = self.xa30_header.parsed
-        slice_array = parsed["sSliceArray"]
+    def test_binary_csa_lookup_finds_nothing(self):
+        """Test that CsaHeader.from_dicom() returns None for XA files, keeping one return type."""
+        for path in EXPECTED_PROTOCOLS:
+            dataset = pydicom.dcmread(path)
+            for csa_type in ("image", "series"):
+                with self.subTest(fixture=path.name, csa_type=csa_type):
+                    self.assertIsNone(CsaHeader.from_dicom(dataset, csa_type))
 
-        # Check that we can access nested data
-        self.assertIn("lSize", slice_array)
-        self.assertIsInstance(slice_array["lSize"], (int, float))
-        self.assertGreaterEqual(slice_array["lSize"], 1)
 
-    def test_xa60_slice_array_data(self):
-        """Test accessing specific XA60 protocol data."""
-        parsed = self.xa60_header.parsed
-        slice_array = parsed["sSliceArray"]
+class CsaAsciiHeaderFromDicomMissingDataTestCase(TestCase):
+    """Tests for CsaAsciiHeader.from_dicom() when part of the XA structure is missing."""
 
-        self.assertIn("lSize", slice_array)
-        self.assertIsInstance(slice_array["lSize"], (int, float))
+    def test_synthetic_dataset_is_read(self):
+        """Test that the complete synthetic dataset is read, so the cases below are meaningful."""
+        protocol_header = CsaAsciiHeader.from_dicom(make_xa_dataset())
+        self.assertEqual(protocol_header.parsed, {"sSliceArray": {"lSize": 3}})
+
+    def test_returns_none_for_empty_dataset(self):
+        """Test that None is returned for a dataset without shared functional groups."""
+        self.assertIsNone(CsaAsciiHeader.from_dicom(Dataset()))
+
+    def test_returns_none_for_empty_shared_groups(self):
+        """Test that None is returned when the shared functional groups have no item."""
+        dataset = Dataset()
+        dataset.SharedFunctionalGroupsSequence = Sequence([])
+        self.assertIsNone(CsaAsciiHeader.from_dicom(dataset))
+
+    def test_returns_none_without_protocol_sequence(self):
+        """Test that None is returned when the shared group has no SDS block."""
+        self.assertIsNone(CsaAsciiHeader.from_dicom(make_xa_dataset(with_protocol_sequence=False)))
+
+    def test_returns_none_when_sds_block_lacks_protocol_sequence(self):
+        """Test that None is returned when the shared group's SDS block holds other elements only."""
+        shared_group = Dataset()
+        shared_group.private_block(SDS_GROUP, SDS_CREATOR, create=True).add_new(0x01, "IS", "72")
+        dataset = Dataset()
+        dataset.SharedFunctionalGroupsSequence = Sequence([shared_group])
+        self.assertIsNone(CsaAsciiHeader.from_dicom(dataset))
+
+    def test_returns_none_for_empty_protocol_sequence(self):
+        """Test that None is returned when the MR protocol sequence has no item."""
+        self.assertIsNone(CsaAsciiHeader.from_dicom(make_xa_dataset(with_protocol_item=False)))
+
+    def test_returns_none_without_protocol_element(self):
+        """Test that None is returned when the protocol item has no XProtocol element."""
+        self.assertIsNone(CsaAsciiHeader.from_dicom(make_xa_dataset(protocol=None)))
+
+    def test_ignores_other_private_creators(self):
+        """Test that (0021,10FE) reserved by another creator is not read as the protocol sequence."""
+        shared_group = Dataset()
+        other_block = shared_group.private_block(SDS_GROUP, "SOME OTHER CREATOR", create=True)
+        other_block.add_new(PROTOCOL_SEQUENCE_OFFSET, "SQ", Sequence([Dataset()]))
+        dataset = Dataset()
+        dataset.SharedFunctionalGroupsSequence = Sequence([shared_group])
+        self.assertIsNone(CsaAsciiHeader.from_dicom(dataset))
 
 
 class XAEnhancedIssue31RegressionTestCase(TestCase):
-    """Regression tests for Issue #31."""
+    """Regression tests for issue #31."""
 
-    def setUp(self):
-        """Set up test data matching Issue #31 example."""
-        self.dcm = pydicom.dcmread(XA30_SAMPLE_DICOM)
+    def test_binary_parser_rejects_xprotocol(self):
+        """Test the error from issue #31: the XProtocol is not a binary CSA header."""
+        xprotocol = read_xprotocol(pydicom.dcmread(XA30_SAMPLE_DICOM))
+        with self.assertRaises(CsaReadError):
+            CsaHeader(xprotocol).read()
 
-    def test_issue_31_example_code_does_not_raise(self):
-        """
-        Test that the example code from Issue #31 now works.
-
-        Original error:
-        CsaReadError: CSA element #0 has an invalid check bit value: 1632648224!
-        """
-        # This is the approach from Issue #31
-        sds = self.dcm.SharedFunctionalGroupsSequence[0]
-        mrprot = sds[(0x0021, 0x10FE)][0][(0x0021, 0x1019)]
-
-        # Using CsaHeader directly on the value should fail (it's XProtocol, not CSA)
-        # But using from_dicom should work
-        header = CsaHeader.from_dicom(self.dcm, "image")
-        self.assertIsNotNone(header)
-
-        # Should return CsaAsciiHeader which can parse XProtocol
-        self.assertIsInstance(header, CsaAsciiHeader)
-
-        # Should be able to parse without error
-        parsed = header.parsed
-        self.assertIsInstance(parsed, dict)
-        self.assertGreater(len(parsed), 0)
-
-    def test_issue_31_direct_xprotocol_parsing(self):
-        """Test that we can parse XProtocol data directly with CsaAsciiHeader."""
-        sds = self.dcm.SharedFunctionalGroupsSequence[0]
-        xprotocol_data = sds[(0x0021, 0x10FE)][0][(0x0021, 0x1019)].value
-
-        # This should work now
-        header = CsaAsciiHeader(xprotocol_data)
-        parsed = header.parsed
-
-        self.assertIsInstance(parsed, dict)
-        self.assertGreater(len(parsed), 0)
+    def test_ascii_parser_reads_xprotocol(self):
+        """Test that the element from issue #31 parses with CsaAsciiHeader."""
+        xprotocol = read_xprotocol(pydicom.dcmread(XA30_SAMPLE_DICOM))
+        parsed = CsaAsciiHeader(xprotocol).parsed
         self.assertIn("sSliceArray", parsed)
-
-
-class XAEnhancedBackwardCompatibilityTestCase(TestCase):
-    """Tests to ensure XA Enhanced support doesn't break existing functionality."""
-
-    def test_from_dicom_still_validates_csa_type(self):
-        """Test that invalid csa_type still raises ValueError."""
-        dcm = pydicom.dcmread(XA30_SAMPLE_DICOM)
-
-        with self.assertRaises(ValueError) as cm:
-            CsaHeader.from_dicom(dcm, "invalid_type")
-
-        self.assertIn("Invalid csa_type", str(cm.exception))
-
-    def test_from_dicom_returns_none_for_empty_dicom(self):
-        """Test that from_dicom returns None for DICOM without CSA or XProtocol."""
-        empty_dcm = pydicom.Dataset()
-        result = CsaHeader.from_dicom(empty_dcm, "image")
-        self.assertIsNone(result)

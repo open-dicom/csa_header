@@ -41,7 +41,7 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
 
 - **Fast and Lightweight**: Minimal dependencies (numpy, pydicom)
 - **Comprehensive Parsing**: Supports both CSA header types (Type 1 and Type 2)
-- **XA Enhanced DICOM Support**: Full support for syngo MR XA30, XA60+ with XProtocol format
+- **XA Enhanced Support**: Reads the MR protocol of syngo MR XA30, XA60 and later Enhanced DICOMs
 - **ASCCONV Support**: Automatic parsing of embedded ASCCONV protocol parameters
 - **Type-Safe**: Complete type hints for all public APIs
 - **Well-Tested**: Tested on Linux, macOS and Windows with every supported Python version
@@ -50,10 +50,10 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
 
 ### Supported DICOM Formats
 
-- **Standard Siemens DICOMs**: Binary CSA headers in tags `(0x0029, 0x1010)` and `(0x0029, 0x1020)`
-- **XA Enhanced DICOMs**: XProtocol format in `SharedFunctionalGroupsSequence` (syngo MR XA30, XA60, and newer)
-
-The library automatically detects the format and returns the appropriate parser.
+- **Siemens V-series DICOMs** (such as syngo MR E11): binary CSA headers, usually in `(0029,1010)` and `(0029,1020)`.
+  Read them with `CsaHeader`.
+- **Siemens XA Enhanced DICOMs** (syngo MR XA30, XA60 and later): no CSA headers. The MR protocol is XProtocol text
+  in `SharedFunctionalGroupsSequence`. Read it with `CsaAsciiHeader.from_dicom()`.
 
 **Table of Contents**
 
@@ -187,45 +187,36 @@ Example parsed CSA header structure:
 
 ### Working with XA Enhanced DICOMs
 
-XA Enhanced DICOMs (syngo MR XA30, XA60, and newer) store protocol data in XProtocol format within `SharedFunctionalGroupsSequence`. The library automatically detects and handles these formats:
+XA Enhanced DICOMs (syngo MR XA30, XA60 and later) have no binary CSA headers, so `CsaHeader.from_dicom()` returns
+`None` for them. They store the MR protocol as XProtocol text in a private element of `SharedFunctionalGroupsSequence`,
+which `CsaAsciiHeader.from_dicom()` reads:
 
 ```python
 >>> import pydicom
->>> from csa_header import CsaHeader
->>> from csa_header.ascii import CsaAsciiHeader
+>>> from csa_header import CsaAsciiHeader
 >>>
->>> # Load XA Enhanced DICOM
 >>> dcm = pydicom.dcmread("xa_enhanced.dcm")
->>>
->>> # Use the same API - automatic format detection
->>> header = CsaHeader.from_dicom(dcm, 'image')
->>>
->>> # For XA Enhanced, returns CsaAsciiHeader instead of CsaHeader
->>> if isinstance(header, CsaAsciiHeader):
-...     # Access parsed protocol data
-...     protocol = header.parsed
-...     slice_array = protocol['sSliceArray']
-...     print(f"Number of slices: {slice_array['lSize']}")
-Number of slices: 176
+>>> protocol_header = CsaAsciiHeader.from_dicom(dcm)
+>>> protocol = protocol_header.parsed
+>>> protocol['tProtocolName']
+'localizer'
+>>> protocol['sSliceArray']['lSize']
+13
 ```
 
-**Key differences for XA Enhanced DICOMs:**
-
-- Returns `CsaAsciiHeader` instead of `CsaHeader`
-- Use `.parsed` property instead of `.read()` method
-- The `csa_type` parameter ('image' or 'series') is ignored for XA Enhanced files, as protocol data is stored in a single location
+The protocol is parsed the same way as the `MrPhoenixProtocol` value of a V-series series header, so one function can
+read protocol values from both:
 
 ```python
->>> # Seamless API regardless of DICOM format
->>> def get_protocol_data(dcm):
-...     header = CsaHeader.from_dicom(dcm, 'image')
-...     if header is None:
-...         return None
-...     # Handle both formats
-...     if isinstance(header, CsaAsciiHeader):
-...         return header.parsed
-...     else:
-...         return header.read()
+>>> from csa_header import CsaAsciiHeader, CsaHeader
+>>>
+>>> def read_protocol(dcm):
+...     """Return the parsed MR protocol of a Siemens DICOM, or None."""
+...     series_header = CsaHeader.from_dicom(dcm, 'series')
+...     if series_header is not None:
+...         return series_header.read().get('MrPhoenixProtocol', {}).get('value')
+...     protocol_header = CsaAsciiHeader.from_dicom(dcm)
+...     return protocol_header.parsed if protocol_header is not None else None
 ```
 
 ## Advanced Usage

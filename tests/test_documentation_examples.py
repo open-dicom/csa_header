@@ -273,3 +273,44 @@ class TestExampleDataIntegration(TestCase):
 
         # Verify it's the documented example
         self.assertEqual(info["doi"], "10.5281/zenodo.17482132")
+
+
+class TestXAEnhancedExample(TestCase):
+    """Validate the README "Working with XA Enhanced DICOMs" examples."""
+
+    @staticmethod
+    def read_protocol(dcm):
+        """Return the parsed MR protocol of a Siemens DICOM, or None (as in the README)."""
+        from csa_header import CsaAsciiHeader, CsaHeader
+
+        series_header = CsaHeader.from_dicom(dcm, "series")
+        if series_header is not None:
+            return series_header.read().get("MrPhoenixProtocol", {}).get("value")
+        protocol_header = CsaAsciiHeader.from_dicom(dcm)
+        return protocol_header.parsed if protocol_header is not None else None
+
+    @pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
+    def test_xa_enhanced_protocol(self):
+        """Test the XA Enhanced example; its output comes from the XA60 test fixture."""
+        from csa_header import CsaAsciiHeader, CsaHeader
+        from tests.fixtures import XA60_SAMPLE_DICOM
+
+        dcm = pydicom.dcmread(XA60_SAMPLE_DICOM)
+        self.assertIsNone(CsaHeader.from_dicom(dcm, "series"))
+
+        protocol = CsaAsciiHeader.from_dicom(dcm).parsed
+        self.assertEqual(protocol["tProtocolName"], "localizer")
+        self.assertEqual(protocol["sSliceArray"]["lSize"], 13)
+        self.assertEqual(self.read_protocol(dcm), protocol)
+
+    @pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
+    def test_read_protocol_on_v_series_example(self):
+        """Test that the README's read_protocol() also reads the V-series example DICOM."""
+        from csa_header.examples import POOCH_AVAILABLE, fetch_example_dicom
+
+        if not POOCH_AVAILABLE:
+            pytest.skip("Requires pooch for example data")
+
+        protocol = self.read_protocol(pydicom.dcmread(fetch_example_dicom()))
+        self.assertIsInstance(protocol, dict)
+        self.assertIn("sSliceArray", protocol)
