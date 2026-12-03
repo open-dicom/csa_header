@@ -17,7 +17,7 @@ Parse CSA header information from Siemens MRI acquisitions with Python.
 [![Mypy checked](https://img.shields.io/badge/types-Checked%20with%20mypy-blue.svg)](http://mypy-lang.org/)
 
 ### Citation & License
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17474448.svg)](https://doi.org/10.5281/zenodo.17474448)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17474447.svg)](https://doi.org/10.5281/zenodo.17474447)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 ---
@@ -414,18 +414,17 @@ If you use `csa_header` in your research, please cite it using the following:
   title        = {csa_header: Parse CSA header information from Siemens MRI acquisitions},
   year         = 2025,
   publisher    = {Zenodo},
-  version      = {v1.0.2},
-  doi          = {10.5281/zenodo.17474448},
-  url          = {https://doi.org/10.5281/zenodo.17474448}
+  doi          = {10.5281/zenodo.17474447},
+  url          = {https://doi.org/10.5281/zenodo.17474447}
 }
 ```
 
 **APA:**
 ```
-Baratz, Z., & Brett, M. (2025). csa_header: Parse CSA header information from Siemens MRI acquisitions (v1.0.2). Zenodo. https://doi.org/10.5281/zenodo.17474448
+Baratz, Z., & Brett, M. (2025). csa_header: Parse CSA header information from Siemens MRI acquisitions. Zenodo. https://doi.org/10.5281/zenodo.17474447
 ```
 
-For the specific version you're using, please check the [Zenodo record](https://doi.org/10.5281/zenodo.17474448) for the appropriate DOI and citation information.
+This DOI covers all versions and always resolves to the latest release. To cite the specific version you used, find its own DOI on the [Zenodo record](https://doi.org/10.5281/zenodo.17474447).
 
 Alternatively, you can use the [CITATION.cff](CITATION.cff) file in this repository, which is automatically recognized by GitHub and can be imported into reference managers.
 
