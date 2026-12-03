@@ -36,7 +36,7 @@ This project uses [Hatch](https://hatch.pypa.io/) for environment management and
 
 ### Prerequisites
 
-- Python 3.9 or higher
+- Python 3.10 or higher
 - Hatch (install with `pip install hatch`)
 
 ### Install Development Dependencies
@@ -208,7 +208,7 @@ hatch run lint:typing
 - Use type hints for all public functions
 - Write docstrings for modules, classes, and public functions
 - Follow PEP 8 conventions
-- Use modern Python idioms (Python 3.9+)
+- Use modern Python idioms (Python 3.10+)
   - Union types: `X | Y` instead of `Union[X, Y]`
   - Optional: `X | None` instead of `Optional[X]`
 

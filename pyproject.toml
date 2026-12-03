@@ -7,7 +7,6 @@ authors = [{name = "Zvi Baratz", email = "z.baratz@gmail.com"}]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
@@ -22,7 +21,7 @@ keywords = ["DICOM", "CSA", "MRI", "Siemens", "metadata"]
 license = "MIT"
 name = "csa_header"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 
 [project.optional-dependencies]
 examples = ["nibabel>=3.0.0", "pooch>=1.6.0"]
@@ -83,7 +82,7 @@ exclude = [
 ]
 
 [[tool.hatch.envs.all.matrix]]
-python = ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+python = ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
 [tool.hatch.envs.default]
 dependencies = ["ipython", "pre-commit"]
@@ -112,11 +111,11 @@ typing = "mypy --install-types --non-interactive {args:csa_header}"
 [tool.black]
 line-length = 120
 skip-string-normalization = true
-target-version = ["py39"]
+target-version = ["py310"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py39"
+target-version = "py310"
 
 [tool.ruff.lint]
 ignore = [
@@ -193,7 +192,7 @@ source = ["csa_header"]
 exclude_lines = ["no cov", "if __name__ == .__main__.:", "if TYPE_CHECKING:"]
 
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.10"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false
