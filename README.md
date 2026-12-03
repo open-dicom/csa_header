@@ -41,11 +41,19 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
 
 - **Fast and Lightweight**: Minimal dependencies (numpy, pydicom)
 - **Comprehensive Parsing**: Supports both CSA header types (Type 1 and Type 2)
+- **XA Enhanced Support**: Reads the MR protocol of syngo MR XA30, XA60 and later Enhanced DICOMs
 - **ASCCONV Support**: Automatic parsing of embedded ASCCONV protocol parameters
 - **Type-Safe**: Complete type hints for all public APIs
 - **Well-Tested**: Tested on Linux, macOS and Windows with every supported Python version
 - **Python 3.10+**: Modern Python with support through Python 3.14
 - **NiBabel Compatible**: Integrates seamlessly with neuroimaging workflows
+
+### Supported DICOM Formats
+
+- **Siemens V-series DICOMs** (such as syngo MR E11): binary CSA headers, usually in `(0029,1010)` and `(0029,1020)`.
+  Read them with `CsaHeader`.
+- **Siemens XA Enhanced DICOMs** (syngo MR XA30, XA60 and later): no CSA headers. The MR protocol is XProtocol text
+  in `SharedFunctionalGroupsSequence`. Read it with `CsaAsciiHeader.from_dicom()`.
 
 **Table of Contents**
 
@@ -175,6 +183,40 @@ Example parsed CSA header structure:
     'value': [1000000.0, 324.74800987, 324.74800832]}
     ...
 }
+```
+
+### Working with XA Enhanced DICOMs
+
+XA Enhanced DICOMs (syngo MR XA30, XA60 and later) have no binary CSA headers, so `CsaHeader.from_dicom()` returns
+`None` for them. They store the MR protocol as XProtocol text in a private element of `SharedFunctionalGroupsSequence`,
+which `CsaAsciiHeader.from_dicom()` reads:
+
+```python
+>>> import pydicom
+>>> from csa_header import CsaAsciiHeader
+>>>
+>>> dcm = pydicom.dcmread("xa_enhanced.dcm")
+>>> protocol_header = CsaAsciiHeader.from_dicom(dcm)
+>>> protocol = protocol_header.parsed
+>>> protocol['tProtocolName']
+'localizer'
+>>> protocol['sSliceArray']['lSize']
+13
+```
+
+The protocol is parsed the same way as the `MrPhoenixProtocol` value of a V-series series header, so one function can
+read protocol values from both:
+
+```python
+>>> from csa_header import CsaAsciiHeader, CsaHeader
+>>>
+>>> def read_protocol(dcm):
+...     """Return the parsed MR protocol of a Siemens DICOM, or None."""
+...     series_header = CsaHeader.from_dicom(dcm, 'series')
+...     if series_header is not None:
+...         return series_header.read().get('MrPhoenixProtocol', {}).get('value')
+...     protocol_header = CsaAsciiHeader.from_dicom(dcm)
+...     return protocol_header.parsed if protocol_header is not None else None
 ```
 
 ## Advanced Usage

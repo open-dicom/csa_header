@@ -4,7 +4,15 @@ Definition of the :class:`CsaAsciiHeader`.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
+from pydicom.sequence import Sequence
+from pydicom.values import convert_SQ
+
 from csa_header.ascii.ascconv import parse_ascconv
+
+if TYPE_CHECKING:
+    import pydicom
 
 
 class CsaAsciiHeader:
@@ -18,6 +26,20 @@ class CsaAsciiHeader:
 
     #: The header's ASCII-based character encoding.
     ENCODING = "ISO-8859-1"
+
+    #: Private DICOM group of the Siemens XA "SDS" elements.
+    XA_PRIVATE_GROUP: int = 0x0021
+
+    #: Private creator that reserves the SDS block within :attr:`XA_PRIVATE_GROUP`.
+    XA_PRIVATE_CREATOR: str = "SIEMENS MR SDS 01"
+
+    #: Element offset of the MR protocol sequence within the SDS block of the
+    #: shared functional group, usually (0021,10FE).
+    XA_PROTOCOL_SEQUENCE_OFFSET: int = 0xFE
+
+    #: Element offset of the XProtocol text within the SDS block of the MR
+    #: protocol sequence's item, usually (0021,1019).
+    XA_PROTOCOL_OFFSET: int = 0x19
 
     def __init__(self, header: str | bytes):
         """
@@ -35,6 +57,92 @@ class CsaAsciiHeader:
 
         # Property cache
         self._parsed: dict[str, dict] = {}
+
+    @classmethod
+    def from_dicom(cls, dcm_data: pydicom.Dataset) -> CsaAsciiHeader | None:
+        """
+        Read the MR protocol of a Siemens XA Enhanced DICOM dataset.
+
+        XA Enhanced DICOMs (syngo MR XA30, XA60 and later) have no binary CSA
+        headers. They store the MR protocol as XProtocol text in a private
+        element of the shared functional groups:
+        ``SharedFunctionalGroupsSequence[0] → (0021,10FE)[0] → (0021,1019)``.
+        Both private elements are found through their private creator,
+        ``SIEMENS MR SDS 01``.
+
+        For Siemens DICOMs with binary CSA headers (the V-series), the same
+        protocol, already parsed, is the value of the series header's
+        ``MrPhoenixProtocol`` tag:
+        ``CsaHeader.from_dicom(dcm, 'series').read()['MrPhoenixProtocol']['value']``.
+
+        Parameters
+        ----------
+        dcm_data : pydicom.Dataset
+            DICOM dataset from a Siemens XA scanner, exported as Enhanced DICOM
+
+        Returns
+        -------
+        CsaAsciiHeader or None
+            A header for the protocol, or None if the dataset holds no XA
+            Enhanced protocol. Use :attr:`parsed` to get the parsed dictionary.
+
+        Examples
+        --------
+        >>> import pydicom
+        >>> from csa_header import CsaAsciiHeader
+        >>>
+        >>> dcm = pydicom.dcmread('xa_enhanced.dcm')
+        >>> protocol_header = CsaAsciiHeader.from_dicom(dcm)
+        >>> if protocol_header:
+        ...     n_slices = protocol_header.parsed['sSliceArray']['lSize']
+        """
+        shared_groups = dcm_data.get("SharedFunctionalGroupsSequence")
+        if not shared_groups:
+            return None
+
+        protocol_sequence = cls._get_xa_private_value(shared_groups[0], cls.XA_PROTOCOL_SEQUENCE_OFFSET)
+        if isinstance(protocol_sequence, bytes):
+            # pydicom has no dictionary entry for this private sequence, so it
+            # keeps it as UN bytes when the file is implicit VR or the sequence
+            # was stored as UN. Both are encoded as implicit VR little endian.
+            protocol_sequence = convert_SQ(protocol_sequence, True, True)
+        if not isinstance(protocol_sequence, Sequence) or not protocol_sequence:
+            return None
+
+        protocol = cls._get_xa_private_value(protocol_sequence[0], cls.XA_PROTOCOL_OFFSET)
+        if protocol is None:
+            return None
+
+        return cls(protocol)
+
+    @classmethod
+    def _get_xa_private_value(cls, dataset: pydicom.Dataset, element_offset: int) -> Any:
+        """
+        Return the value of an element in a dataset's Siemens XA SDS block.
+
+        Parameters
+        ----------
+        dataset : pydicom.Dataset
+            Dataset or sequence item that may hold an SDS block
+        element_offset : int
+            Element offset within the block, e.g. 0x19 for (0021,1019)
+
+        Returns
+        -------
+        Any
+            The element's value, or None if the dataset has no SDS block or
+            the block has no such element
+        """
+        try:
+            sds_block = dataset.private_block(cls.XA_PRIVATE_GROUP, cls.XA_PRIVATE_CREATOR)
+        except KeyError:
+            # No element reserves an SDS block in this dataset.
+            return None
+
+        if element_offset not in sds_block:
+            return None
+
+        return sds_block[element_offset].value
 
     def parse(self) -> dict:
         """
