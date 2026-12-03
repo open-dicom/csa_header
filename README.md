@@ -43,7 +43,7 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
 - **Comprehensive Parsing**: Supports both CSA header types (Type 1 and Type 2)
 - **ASCCONV Support**: Automatic parsing of embedded ASCCONV protocol parameters
 - **Type-Safe**: Complete type hints for all public APIs
-- **Well-Tested**: 96% test coverage with 161 tests
+- **Well-Tested**: Tested on Linux, macOS and Windows with every supported Python version
 - **Python 3.10+**: Modern Python with support through Python 3.14
 - **NiBabel Compatible**: Integrates seamlessly with neuroimaging workflows
 
@@ -105,20 +105,20 @@ The quickest way to get started is using the built-in example data:
 >>> dicom_path = fetch_example_dicom()
 >>> dcm = pydicom.dcmread(dicom_path)
 >>>
->>> # Method 1: Convenience method (easiest!)
+>>> # Method 1: Let from_dicom() find the header
 >>> csa_header = CsaHeader.from_dicom(dcm, 'series')
 >>> parsed_csa = csa_header.read()
 >>> len(parsed_csa)
 79
 >>>
->>> # Method 2: Manual extraction (also works)
+>>> # Method 2: Read the element yourself
 >>> raw_csa = dcm[(0x29, 0x1020)].value
 >>> parsed_csa = CsaHeader(raw_csa).read()
 >>> len(parsed_csa)
 79
 ```
 
-**New in version 2.1.0**: The `from_dicom()` method automatically locates CSA headers without needing to know the exact DICOM tag numbers!
+**New in version 2.1.0**: `from_dicom()` finds the CSA header through its private creator, so you don't need its DICOM tag number.
 
 The example file is an anonymized Siemens MPRAGE scan hosted on Zenodo: [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17482132.svg)](https://doi.org/10.5281/zenodo.17482132)
 
@@ -132,7 +132,7 @@ Use [`pydicom`](https://github.com/pydicom/pydicom) to read a DICOM header:
 >>> dcm = pydicom.dcmread("/path/to/file.dcm")
 ```
 
-**Recommended approach** - Use the `from_dicom()` convenience method:
+**Recommended approach**: let `from_dicom()` find the header.
 
 ```python
 >>> # Extract CSA Series Header (or use 'image' for Image Header)
@@ -143,7 +143,7 @@ Use [`pydicom`](https://github.com/pydicom/pydicom) to read a DICOM header:
 Found 79 CSA tags
 ```
 
-**Alternative approach** - Manual extraction if you know the exact DICOM tags:
+**Alternative approach**: read the element yourself, if you know its tag.
 
 ```python
 >>> # For CSA Series Header Info: (0x0029, 0x1020)
@@ -233,7 +233,7 @@ from csa_header import CsaHeader
 dcm = pydicom.dcmread('scan.dcm')
 nib_img = nib.load('scan.dcm')
 
-# Extract CSA header information (new convenience method!)
+# Extract the image CSA header
 csa_header = CsaHeader.from_dicom(dcm, 'image')
 if csa_header:
     csa_info = csa_header.read()
