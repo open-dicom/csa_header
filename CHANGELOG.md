@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-03
+
 ### Added
 - **`CsaHeader.from_dicom()`**: read the image or series CSA header straight from a pydicom dataset, without knowing
   its tag numbers. It finds the CSA block from its private creator (`SIEMENS CSA HEADER`), as nibabel's
@@ -250,6 +252,7 @@ Potential features for future releases:
 
 ---
 
+[2.1.0]: https://github.com/open-dicom/csa_header/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/open-dicom/csa_header/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/open-dicom/csa_header/compare/v1.0.2...v2.0.0
 [1.0.1]: https://github.com/open-dicom/csa_header/compare/v1.0.0...v1.0.1
