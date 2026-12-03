@@ -108,7 +108,7 @@ hatch run test:cov
 ## Dependencies
 
 - [ ] This PR adds new dependencies
-- [ ] All dependencies are compatible with Python 3.9+
+- [ ] All dependencies are compatible with Python 3.10+
 
 ### New Dependencies
 

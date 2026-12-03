@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Python 3.10 or newer is now required.** Python 3.9 reached end of life in October 2025, and GitHub's current
+  runners no longer provide it. Installs on Python 3.9 keep resolving to csa_header 2.0.1.
+
 ## [2.0.1] - 2026-12-03
 
 ### Fixed
