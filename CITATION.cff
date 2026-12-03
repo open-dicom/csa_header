@@ -13,7 +13,7 @@ authors:
 title: "csa_header: Parse CSA header information from Siemens MRI acquisitions"
 version: 2.1.0
 date-released: 2026-12-03
-doi: 10.5281/zenodo.17474448
+doi: 10.5281/zenodo.17474447
 repository-code: "https://github.com/open-dicom/csa_header"
 url: "https://github.com/open-dicom/csa_header"
 license: MIT
@@ -28,6 +28,8 @@ abstract: "A Python library for parsing Siemens CSA header information from MRI 
 references:
   - type: software
     title: "NiBabel: Access a cacophony of neuro-imaging file formats"
+    authors:
+      - name: "The NiBabel developers"
     year: 2020
     doi: 10.5281/zenodo.3583002
     url: "https://github.com/nipy/nibabel"
