@@ -59,6 +59,12 @@ TERMINAL_DIGIT_PATTERN = r"^(.*)\.(\d+)(\s+=)"
 #: Regular expression to replace terminal integer identifiers.
 TERMINAL_DIGIT_RE = re.compile(TERMINAL_DIGIT_PATTERN, re.M)
 
+#: Types of the literal values an ASCCONV assignment may hold.
+LITERAL_VALUE_TYPES = (int, float, str)
+
+#: Types of the literal values an ASCCONV assignment may negate.
+NUMERIC_VALUE_TYPES = (int, float)
+
 
 class AscconvParseError(Exception):
     """
@@ -203,13 +209,27 @@ def obj_from_atoms(
 
 
 def _get_value(assign: ast.Assign) -> int | float | str:
+    """
+    Return the literal value assigned by one ASCCONV line.
+
+    Every literal parses as ``ast.Constant`` (Python 3.8+); the ``ast.Num``
+    and ``ast.Str`` aliases this used to check were removed in Python 3.14.
+
+    Raises
+    ------
+    AscconvParseError
+        The assigned value is not a number, a string or a negated number
+    """
     value = assign.value
-    if isinstance(value, ast.Num):
-        return value.n  # type: ignore[return-value]
-    if isinstance(value, ast.Str):
-        return value.s  # type: ignore[return-value]
-    if isinstance(value, ast.UnaryOp) and isinstance(value.op, ast.USub):
-        return -value.operand.n  # type: ignore[attr-defined,no-any-return]
+    if isinstance(value, ast.Constant) and isinstance(value.value, LITERAL_VALUE_TYPES):
+        return value.value
+    if (
+        isinstance(value, ast.UnaryOp)
+        and isinstance(value.op, ast.USub)
+        and isinstance(value.operand, ast.Constant)
+        and isinstance(value.operand.value, NUMERIC_VALUE_TYPES)
+    ):
+        return -value.operand.value
     message = messages.UNEXPECTED_RHS.format(value=value)
     raise AscconvParseError(message)
 
