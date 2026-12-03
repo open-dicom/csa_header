@@ -37,13 +37,10 @@ class TestQuickstartExample(TestCase):
         """
         # Import inside test to handle missing dependencies
         from csa_header import CsaHeader
-        from csa_header.examples import POOCH_AVAILABLE, fetch_example_dicom
-
-        if not POOCH_AVAILABLE:
-            pytest.skip("Requires pooch for example data")
+        from tests.fixtures import fetch_example_dicom_or_skip
 
         # This mirrors the exact code in README quickstart
-        dicom_path = fetch_example_dicom()
+        dicom_path = fetch_example_dicom_or_skip()
         dcm = pydicom.dcmread(dicom_path)
 
         # Parse CSA Series Header
@@ -63,12 +60,9 @@ class TestQuickstartExample(TestCase):
         with different example files. We test for a reasonable range.
         """
         from csa_header import CsaHeader
-        from csa_header.examples import POOCH_AVAILABLE, fetch_example_dicom
+        from tests.fixtures import fetch_example_dicom_or_skip
 
-        if not POOCH_AVAILABLE:
-            pytest.skip("Requires pooch for example data")
-
-        dicom_path = fetch_example_dicom()
+        dicom_path = fetch_example_dicom_or_skip()
         dcm = pydicom.dcmread(dicom_path)
         raw_csa = dcm[(0x29, 0x1020)].value
         parsed_csa = CsaHeader(raw_csa).read()
@@ -91,12 +85,9 @@ class TestASCCONVProtocolExample(TestCase):
         - Accessing nested protocol parameters
         """
         from csa_header import CsaHeader
-        from csa_header.examples import POOCH_AVAILABLE, fetch_example_dicom
+        from tests.fixtures import fetch_example_dicom_or_skip
 
-        if not POOCH_AVAILABLE:
-            pytest.skip("Requires pooch for example data")
-
-        dicom_path = fetch_example_dicom()
+        dicom_path = fetch_example_dicom_or_skip()
         dcm = pydicom.dcmread(dicom_path)
         raw_csa = dcm[(0x29, 0x1020)].value
         parsed_csa = CsaHeader(raw_csa).read()
@@ -118,12 +109,9 @@ class TestASCCONVProtocolExample(TestCase):
         We test that the protocol has typical parameters.
         """
         from csa_header import CsaHeader
-        from csa_header.examples import POOCH_AVAILABLE, fetch_example_dicom
+        from tests.fixtures import fetch_example_dicom_or_skip
 
-        if not POOCH_AVAILABLE:
-            pytest.skip("Requires pooch for example data")
-
-        dicom_path = fetch_example_dicom()
+        dicom_path = fetch_example_dicom_or_skip()
         dcm = pydicom.dcmread(dicom_path)
         raw_csa = dcm[(0x29, 0x1020)].value
         parsed_csa = CsaHeader(raw_csa).read()
@@ -158,13 +146,10 @@ class TestAPIUsageExample(TestCase):
         This validates the core API usage pattern shown throughout README.
         """
         from csa_header import CsaHeader
-        from csa_header.examples import POOCH_AVAILABLE, fetch_example_dicom
-
-        if not POOCH_AVAILABLE:
-            pytest.skip("Requires pooch for example data")
+        from tests.fixtures import fetch_example_dicom_or_skip
 
         # 1. Get DICOM file
-        dicom_path = fetch_example_dicom()
+        dicom_path = fetch_example_dicom_or_skip()
         dcm = pydicom.dcmread(dicom_path)
 
         # 2. Extract raw CSA bytes
@@ -195,12 +180,9 @@ class TestAPIUsageExample(TestCase):
         README shows examples with both (0x29, 0x1010) and (0x29, 0x1020).
         """
         from csa_header import CsaHeader
-        from csa_header.examples import POOCH_AVAILABLE, fetch_example_dicom
+        from tests.fixtures import fetch_example_dicom_or_skip
 
-        if not POOCH_AVAILABLE:
-            pytest.skip("Requires pooch for example data")
-
-        dicom_path = fetch_example_dicom()
+        dicom_path = fetch_example_dicom_or_skip()
         dcm = pydicom.dcmread(dicom_path)
 
         # Test CSA Series Header (0x29, 0x1020)
@@ -223,12 +205,9 @@ class TestExampleDataIntegration(TestCase):
 
     def test_fetch_example_dicom_returns_valid_path(self):
         """Test that fetch_example_dicom() returns a valid file path."""
-        from csa_header.examples import POOCH_AVAILABLE, fetch_example_dicom
+        from tests.fixtures import fetch_example_dicom_or_skip
 
-        if not POOCH_AVAILABLE:
-            pytest.skip("Requires pooch for example data")
-
-        dicom_path = fetch_example_dicom()
+        dicom_path = fetch_example_dicom_or_skip()
 
         # Should return a string path
         self.assertIsInstance(dicom_path, str)
@@ -242,12 +221,9 @@ class TestExampleDataIntegration(TestCase):
     @pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
     def test_example_file_is_siemens_dicom(self):
         """Test that the example file is a valid Siemens DICOM."""
-        from csa_header.examples import POOCH_AVAILABLE, fetch_example_dicom
+        from tests.fixtures import fetch_example_dicom_or_skip
 
-        if not POOCH_AVAILABLE:
-            pytest.skip("Requires pooch for example data")
-
-        dicom_path = fetch_example_dicom()
+        dicom_path = fetch_example_dicom_or_skip()
         dcm = pydicom.dcmread(dicom_path)
 
         # Should be a Siemens file
@@ -306,11 +282,8 @@ class TestXAEnhancedExample(TestCase):
     @pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
     def test_read_protocol_on_v_series_example(self):
         """Test that the README's read_protocol() also reads the V-series example DICOM."""
-        from csa_header.examples import POOCH_AVAILABLE, fetch_example_dicom
+        from tests.fixtures import fetch_example_dicom_or_skip
 
-        if not POOCH_AVAILABLE:
-            pytest.skip("Requires pooch for example data")
-
-        protocol = self.read_protocol(pydicom.dcmread(fetch_example_dicom()))
+        protocol = self.read_protocol(pydicom.dcmread(fetch_example_dicom_or_skip()))
         self.assertIsInstance(protocol, dict)
         self.assertIn("sSliceArray", protocol)
