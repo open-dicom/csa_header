@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from unittest import TestCase
 
 import pydicom
 from pydicom.dataset import Dataset
 from pydicom.sequence import Sequence
+from pydicom.uid import ImplicitVRLittleEndian
 
 from csa_header import CsaAsciiHeader, CsaHeader
 from csa_header.exceptions import CsaReadError
@@ -31,6 +33,9 @@ FIXTURE_KEYWORDS = {
     "SharedFunctionalGroupsSequence",
 }
 
+#: Major version of the installed pydicom, whose writing API changed in 3.0.
+PYDICOM_MAJOR_VERSION = int(pydicom.__version__.split(".")[0])
+
 #: Expected protocol values of each fixture, keyed by fixture path.
 EXPECTED_PROTOCOLS = {
     XA30_SAMPLE_DICOM: {"software": "syngo MR XA30", "protocol_name": "anat-T1w_acq-tfl", "n_slices": 1},
@@ -42,6 +47,20 @@ def read_xprotocol(dataset: Dataset) -> bytes:
     """Return a fixture's raw XProtocol bytes, read by tag rather than by csa_header."""
     shared_group = dataset.SharedFunctionalGroupsSequence[0]
     return shared_group[(SDS_GROUP, 0x10FE)].value[0][(SDS_GROUP, 0x1019)].value
+
+
+def reread_as_implicit_vr(dataset: Dataset) -> Dataset:
+    """Write a dataset as Implicit VR Little Endian and read it back."""
+    dataset.file_meta.TransferSyntaxUID = ImplicitVRLittleEndian
+    buffer = BytesIO()
+    if PYDICOM_MAJOR_VERSION >= 3:
+        pydicom.dcmwrite(buffer, dataset, implicit_vr=True, little_endian=True)
+    else:
+        dataset.is_implicit_VR = True
+        dataset.is_little_endian = True
+        pydicom.dcmwrite(buffer, dataset)
+    buffer.seek(0)
+    return pydicom.dcmread(buffer)
 
 
 def make_xa_dataset(
@@ -112,6 +131,17 @@ class CsaAsciiHeaderFromDicomTestCase(TestCase):
                 dataset = pydicom.dcmread(path)
                 direct = CsaAsciiHeader(read_xprotocol(dataset)).parsed
                 self.assertEqual(CsaAsciiHeader.from_dicom(dataset).parsed, direct)
+
+    def test_reads_implicit_vr_files(self):
+        """Test files where pydicom reads the private protocol sequence as UN bytes."""
+        for path, expected in EXPECTED_PROTOCOLS.items():
+            with self.subTest(fixture=path.name):
+                dataset = reread_as_implicit_vr(pydicom.dcmread(path))
+                protocol_sequence = dataset.SharedFunctionalGroupsSequence[0][(SDS_GROUP, 0x10FE)]
+                self.assertEqual(protocol_sequence.VR, "UN")
+
+                protocol_header = CsaAsciiHeader.from_dicom(dataset)
+                self.assertEqual(protocol_header.parsed["tProtocolName"], expected["protocol_name"])
 
     def test_binary_csa_lookup_finds_nothing(self):
         """Test that CsaHeader.from_dicom() returns None for XA files, keeping one return type."""

@@ -6,6 +6,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pydicom.sequence import Sequence
+from pydicom.values import convert_SQ
+
 from csa_header.ascii.ascconv import parse_ascconv
 
 if TYPE_CHECKING:
@@ -98,7 +101,12 @@ class CsaAsciiHeader:
             return None
 
         protocol_sequence = cls._get_xa_private_value(shared_groups[0], cls.XA_PROTOCOL_SEQUENCE_OFFSET)
-        if not protocol_sequence:
+        if isinstance(protocol_sequence, bytes):
+            # pydicom has no dictionary entry for this private sequence, so it
+            # keeps it as UN bytes when the file is implicit VR or the sequence
+            # was stored as UN. Both are encoded as implicit VR little endian.
+            protocol_sequence = convert_SQ(protocol_sequence, True, True)
+        if not isinstance(protocol_sequence, Sequence) or not protocol_sequence:
             return None
 
         protocol = cls._get_xa_private_value(protocol_sequence[0], cls.XA_PROTOCOL_OFFSET)
