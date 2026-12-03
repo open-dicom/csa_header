@@ -5,7 +5,6 @@ from __future__ import annotations
 from unittest import TestCase
 
 import pydicom
-import pytest
 
 from csa_header.header import CsaHeader
 from tests.fixtures import (
@@ -209,12 +208,9 @@ class FromDicomExampleDataTestCase(TestCase):
 
     def test_example_series_header_matches_manual_extraction(self):
         """Test that from_dicom() finds the example file's series header at (0029,1020)."""
-        from csa_header.examples import POOCH_AVAILABLE, fetch_example_dicom
+        from tests.fixtures import fetch_example_dicom_or_skip
 
-        if not POOCH_AVAILABLE:
-            pytest.skip("Requires pooch for example data")
-
-        dcm = pydicom.dcmread(fetch_example_dicom())
+        dcm = pydicom.dcmread(fetch_example_dicom_or_skip())
         csa_header = CsaHeader.from_dicom(dcm, "series")
         self.assertIsNotNone(csa_header)
         self.assertEqual(csa_header.raw, dcm[(CSA_GROUP, 0x1020)].value)
