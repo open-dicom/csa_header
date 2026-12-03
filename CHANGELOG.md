@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`CsaHeader.from_dicom()`**: read the image or series CSA header straight from a pydicom dataset, without knowing
+  its tag numbers. It finds the CSA block from its private creator (`SIEMENS CSA HEADER`), as nibabel's
+  `get_csa_header()` does, and returns `None` when the dataset has no such header. Suggested by
+  [@matthew-brett](https://github.com/matthew-brett) in [#16](https://github.com/open-dicom/csa_header/issues/16).
+
 ### Changed
 - **Python 3.10 or newer is now required.** Python 3.9 reached end of life in October 2025, and GitHub's current
   runners no longer provide it. Installs on Python 3.9 keep resolving to csa_header 2.0.1.

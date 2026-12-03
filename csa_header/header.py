@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from csa_header.ascii import CsaAsciiHeader
 from csa_header.exceptions import CsaReadError
 from csa_header.messages import INVALID_CHECK_BIT, READ_OVERREACH, TOO_MANY_ITEMS
 from csa_header.unpacker import Unpacker
 from csa_header.utils import VR_TO_TYPE, decode_latin1, strip_to_null
+
+if TYPE_CHECKING:
+    import pydicom  # Only imported for type hints
 
 
 class CsaHeader:
@@ -53,6 +56,19 @@ class CsaHeader:
 
     #: ASCII header tag names.
     ASCII_HEADER_TAGS: frozenset[str] = frozenset({"MrPhoenixProtocol"})
+
+    #: Private DICOM group that holds Siemens' CSA headers.
+    CSA_PRIVATE_GROUP: int = 0x0029
+
+    #: Private creator that reserves the CSA block within :attr:`CSA_PRIVATE_GROUP`.
+    CSA_PRIVATE_CREATOR: str = "SIEMENS CSA HEADER"
+
+    #: Element offset of each CSA header type within its private block. In the
+    #: usual block (0x10) these are (0029,1010) and (0029,1020).
+    CSA_ELEMENT_OFFSETS: ClassVar[dict[str, int]] = {
+        "image": 0x10,  # CSA Image Header Info
+        "series": 0x20,  # CSA Series Header Info
+    }
 
     def __init__(self, raw: bytes):
         """
@@ -352,3 +368,135 @@ class CsaHeader:
             CSA type 2 or not
         """
         return self._csa_type == self.CSA_TYPE_2
+
+    @classmethod
+    def _extract_csa_bytes(
+        cls,
+        dcm_data: pydicom.Dataset,
+        csa_type: str,
+    ) -> bytes | None:
+        """
+        Extract raw CSA header bytes from a DICOM dataset.
+
+        The CSA block is found through its private creator, so the header is
+        found wherever the dataset reserved that block, not only at the usual
+        (0029,10xx) position.
+
+        Parameters
+        ----------
+        dcm_data : pydicom.Dataset
+            DICOM dataset containing Siemens CSA header information
+        csa_type : str
+            Type of CSA header to extract ('image' or 'series'), lowercase
+
+        Returns
+        -------
+        bytes or None
+            Raw CSA header bytes, or None if the dataset has no CSA block or
+            the block has no header of the requested type
+        """
+        try:
+            csa_block = dcm_data.private_block(cls.CSA_PRIVATE_GROUP, cls.CSA_PRIVATE_CREATOR)
+        except KeyError:
+            # No element reserves a CSA block, so the dataset holds no CSA header.
+            return None
+
+        element_offset = cls.CSA_ELEMENT_OFFSETS[csa_type]
+        if element_offset not in csa_block:
+            return None
+
+        value = csa_block[element_offset].value
+        if value is None:
+            return None
+
+        return bytes(value)
+
+    @classmethod
+    def from_dicom(
+        cls,
+        dcm_data: pydicom.Dataset,
+        csa_type: Literal["image", "series"] = "image",
+    ) -> CsaHeader | None:
+        """
+        Extract and parse CSA header directly from a DICOM dataset.
+
+        The CSA block is located through its private creator
+        (``SIEMENS CSA HEADER``), as DICOM's private tag rules intend, so the
+        header is found even when the block is not at the usual (0029,10xx)
+        position. The implementation is inspired by nibabel's
+        ``get_csa_header()`` function, adapted to csa_header's API design.
+
+        For more information on nibabel's CSA header support, see:
+        https://github.com/nipy/nibabel
+
+        Parameters
+        ----------
+        dcm_data : pydicom.Dataset
+            DICOM dataset from a Siemens MRI scanner
+        csa_type : {'image', 'series'}, default='image'
+            Type of CSA header to extract:
+
+            - ``'image'`` : CSA Image Header Info, usually (0029,1010)
+            - ``'series'`` : CSA Series Header Info, usually (0029,1020)
+
+            The value is case-insensitive.
+
+        Returns
+        -------
+        CsaHeader or None
+            CsaHeader instance containing the raw CSA data, or None if the
+            specified CSA header is not present in the dataset. Call ``.read()``
+            on the returned instance to get the parsed dictionary.
+
+        Raises
+        ------
+        ValueError
+            If ``csa_type`` is not 'image' or 'series'
+
+        Examples
+        --------
+        >>> import pydicom
+        >>> from csa_header import CsaHeader
+        >>>
+        >>> # Load DICOM file
+        >>> dcm = pydicom.dcmread('siemens_scan.dcm')
+        >>>
+        >>> # Extract image CSA header
+        >>> csa_header = CsaHeader.from_dicom(dcm, 'image')
+        >>> if csa_header:
+        ...     csa_dict = csa_header.read()
+        ...     print(f"Found {len(csa_dict)} CSA tags")
+        >>>
+        >>> # Extract series CSA header
+        >>> csa_header = CsaHeader.from_dicom(dcm, 'series')
+        >>> if csa_header:
+        ...     csa_dict = csa_header.read()
+        ...     protocol = csa_dict.get('MrPhoenixProtocol')
+
+        Notes
+        -----
+        For a dataset whose CSA block is in the usual position, this is
+        equivalent to:
+
+        >>> raw_bytes = dcm[(0x0029, 0x1010)].value  # for 'image'
+        >>> csa_header = CsaHeader(raw_bytes)
+        >>> csa_dict = csa_header.read()
+
+        See Also
+        --------
+        CsaHeader.read : Parse CSA header from raw bytes
+        """
+        # Validate csa_type parameter
+        csa_type_lower = csa_type.lower()
+        if csa_type_lower not in cls.CSA_ELEMENT_OFFSETS:
+            valid_types = ", ".join(repr(t) for t in cls.CSA_ELEMENT_OFFSETS)
+            msg = f"Invalid csa_type: {csa_type!r}. Must be one of: {valid_types}"
+            raise ValueError(msg)
+
+        # Extract raw CSA bytes
+        raw_bytes = cls._extract_csa_bytes(dcm_data, csa_type_lower)
+        if raw_bytes is None:
+            return None
+
+        # Create and return CsaHeader instance
+        return cls(raw_bytes)
