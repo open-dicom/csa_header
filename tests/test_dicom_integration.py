@@ -184,7 +184,7 @@ class FromDicomReadEquivalenceTestCase(TestCase):
         dcm = make_csa_dataset(series_bytes=read_bytes(RSFMRI_CSA_SERIES_HEADER_INFO))
         result_from_dicom = CsaHeader.from_dicom(dcm, "series").read()
         result_manual = CsaHeader(dcm[(CSA_GROUP, 0x1020)].value).read()
-        self.assertEqual(result_from_dicom.keys(), result_manual.keys())
+        self.assertEqual(result_from_dicom, result_manual)
 
 
 class FromDicomBothHeadersTestCase(TestCase):
