@@ -91,7 +91,7 @@ sWipMemBlock.alFree[5]	 = 	1
 def atom_seq_same(seq1, seq2):
     if len(seq1) != len(seq2):
         return False
-    for a1, a2 in zip(seq1, seq2):
+    for a1, a2 in zip(seq1, seq2, strict=True):
         if not isinstance(a1[0], type(a2[0])) or a1[1] != a2[1] or a1[2] != a2[2]:
             return False
     return True
@@ -188,3 +188,21 @@ foo.bar[0] = 1
 """
     with pytest.raises(AscconvParseError):
         out = parse_ascconv_text(val_then_list)
+
+
+def test_literal_values():
+    in_text = """\
+lCount = 3
+dRatio = 0.5
+lOffset = -4
+dShift = -0.25
+tName = ""ep2d_bold""
+"""
+    out = parse_ascconv_text(in_text, delimiter='""')
+    assert out == {"lCount": 3, "dRatio": 0.5, "lOffset": -4, "dShift": -0.25, "tName": "ep2d_bold"}
+
+
+def test_unexpected_values():
+    for unexpected_value in ("[1]", "-foo", '-"text"', "None"):
+        with pytest.raises(AscconvParseError):
+            parse_ascconv_text(f"foo = {unexpected_value}\n")
