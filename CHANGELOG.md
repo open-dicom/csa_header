@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-03
+
+### Fixed
+- **Python 3.14 compatibility**: parsing an ASCCONV protocol (such as `MrPhoenixProtocol` in a series CSA header)
+  no longer fails with `AttributeError: module 'ast' has no attribute 'Num'`. Python 3.14 removed the `ast.Num` and
+  `ast.Str` aliases, so literal values are now read from `ast.Constant`. The fix follows Julia's
+  ([@juliam98](https://github.com/juliam98)) fix for the same code in dicom_parser
+  ([open-dicom/dicom_parser#127](https://github.com/open-dicom/dicom_parser/pull/127)).
+
+### Changed
+- Python 3.14 is now tested in CI and listed in the package classifiers.
+
 ## [2.0.0] - 2025-11-01
 
 ### 🔥 Breaking Changes
@@ -221,6 +233,8 @@ Potential features for future releases:
 
 ---
 
+[2.0.1]: https://github.com/open-dicom/csa_header/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/open-dicom/csa_header/compare/v1.0.2...v2.0.0
 [1.0.1]: https://github.com/open-dicom/csa_header/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/open-dicom/csa_header/compare/v0.0.1...v1.0.0
 [0.0.1]: https://github.com/open-dicom/csa_header/releases/tag/v0.0.1
