@@ -6,7 +6,6 @@ import ast
 from collections import OrderedDict
 
 import pytest
-from numpy.testing import assert_array_almost_equal, assert_array_equal
 
 from csa_header.ascii.ascconv import (
     AscconvParseError,
@@ -26,7 +25,7 @@ def test_ascconv_parse():
     assert len(ascconv_dict) == 72
     assert ascconv_dict["tProtocolName"] == "CBU+AF8-DTI+AF8-64D+AF8-1A"
     assert ascconv_dict["ucScanRegionPosValid"] == 1
-    assert_array_almost_equal(ascconv_dict["sProtConsistencyInfo"]["flNominalB0"], 2.89362)
+    assert ascconv_dict["sProtConsistencyInfo"]["flNominalB0"] == pytest.approx(2.89362)
     assert ascconv_dict["sProtConsistencyInfo"]["flGMax"] == 26
     assert list(ascconv_dict["sSliceArray"].keys()) == [
         "asSlice",
@@ -39,9 +38,9 @@ def test_ascconv_parse():
     ]
     slice_arr = ascconv_dict["sSliceArray"]
     as_slice = slice_arr["asSlice"]
-    assert_array_equal([e["dPhaseFOV"] for e in as_slice], 230)
-    assert_array_equal([e["dReadoutFOV"] for e in as_slice], 230)
-    assert_array_equal([e["dThickness"] for e in as_slice], 2.5)
+    assert all(e["dPhaseFOV"] == 230 for e in as_slice)
+    assert all(e["dReadoutFOV"] == 230 for e in as_slice)
+    assert all(e["dThickness"] == 2.5 for e in as_slice)
     # Some lists defined starting at 1, so have None as first element
     assert slice_arr["anAsc"] == [None, *list(range(1, 48))]
     assert slice_arr["anPos"] == [None, *list(range(1, 48))]
@@ -59,7 +58,7 @@ def test_ascconv_parse():
         assert el["lElementSelected"] == 1
         assert el["lRxChannelConnected"] == i + 1
     # Test negative number
-    assert_array_almost_equal(as_slice[0]["sPosition"]["dCor"], -20.03015269)
+    assert as_slice[0]["sPosition"]["dCor"] == pytest.approx(-20.03015269)
 
 
 def test_ascconv_w_attrs():
