@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Releases are published to PyPI from GitHub Actions through trusted publishing, with PEP 740 attestations. The
   wheel and sdist attached to each GitHub release carry build provenance, which `gh attestation verify` checks.
+- **Type hints for parsed results.** `CsaHeader.read()` is annotated as returning `dict[str, CsaTag]`, where `CsaTag`
+  is a `TypedDict` with the keys `VR`, `VM` and `value` (and `CsaValue` describes the value). Both are importable from
+  `csa_header`. The results are still plain dicts. csa_header now ships a `py.typed` marker, so mypy and other type
+  checkers use its annotations instead of ignoring them.
 
 ### Changed
 - **numpy is no longer installed with csa_header.** csa_header never imported it; pydicom is now its only

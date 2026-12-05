@@ -43,7 +43,7 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
 - **Comprehensive Parsing**: Supports both CSA header types (Type 1 and Type 2)
 - **XA Enhanced Support**: Reads the MR protocol of syngo MR XA30, XA60 and later Enhanced DICOMs
 - **ASCCONV Support**: Automatic parsing of embedded ASCCONV protocol parameters
-- **Type-Safe**: Complete type hints for all public APIs
+- **Typed**: Ships its type hints (`py.typed`), and `read()` returns `dict[str, CsaTag]`
 - **Well-Tested**: Tested on Linux, macOS and Windows with every supported Python version
 - **Python 3.10+**: Modern Python with support through Python 3.15
 - **NiBabel Compatible**: Integrates seamlessly with neuroimaging workflows
@@ -184,6 +184,9 @@ Example parsed CSA header structure:
     ...
 }
 ```
+
+Each tag is a plain dict. For type checkers and editors, `read()` returns `dict[str, CsaTag]`: `CsaTag` is a
+`TypedDict` with the keys `VR`, `VM` and `value`, importable from `csa_header`.
 
 ### Working with XA Enhanced DICOMs
 

@@ -17,6 +17,7 @@ from csa_header.messages import (
     TOO_MANY_ITEMS,
     TRUNCATED_HEADER,
 )
+from csa_header.tags import CsaTag
 from csa_header.unpacker import Unpacker
 from csa_header.utils import VR_TO_TYPE, decode_latin1, strip_to_null
 
@@ -345,13 +346,13 @@ class CsaHeader:
             raise CsaReadError(message)
         return CsaAsciiHeader(value).parse()
 
-    def read(self) -> dict[str, dict[str, Any]]:
+    def read(self) -> dict[str, CsaTag]:
         """
         Parse the CSA header and return tag information as a dictionary.
 
         Returns
         -------
-        dict[str, dict[str, Any]]
+        dict[str, CsaTag]
             Dictionary mapping tag names to tag information. Keys are ordered
             by tag appearance in the CSA header (Python 3.7+ dict ordering
             guarantee). Each tag dictionary contains:
@@ -360,8 +361,11 @@ class CsaHeader:
                 Value Representation (DICOM standard)
             - 'VM' : int
                 Value Multiplicity (DICOM standard)
-            - 'value' : Any
+            - 'value' : :data:`~csa_header.tags.CsaValue`
                 Parsed tag value (type depends on VR)
+
+            Each tag is a plain dict; :class:`~csa_header.tags.CsaTag`
+            describes it to type checkers.
 
         Notes
         -----
@@ -384,7 +388,7 @@ class CsaHeader:
         except struct.error as error:
             message = TRUNCATED_HEADER.format(i_tag=0, header_size=self.header_size)
             raise CsaReadError(message) from error
-        result: dict[str, dict[str, Any]] = {}
+        result: dict[str, CsaTag] = {}
         for i_tag in range(n_tags):
             try:
                 tag = self.parse_tag(unpacker, i_tag)
@@ -392,8 +396,7 @@ class CsaHeader:
                 # The header ended in the middle of this tag's fields or items.
                 message = TRUNCATED_HEADER.format(i_tag=i_tag, header_size=self.header_size)
                 raise CsaReadError(message) from error
-            name = tag.pop("name")
-            result[name] = tag
+            result[tag["name"]] = CsaTag(VR=tag["VR"], VM=tag["VM"], value=tag["value"])
         return result
 
     def check_csa_type(self) -> int:

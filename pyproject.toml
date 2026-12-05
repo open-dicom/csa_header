@@ -112,7 +112,7 @@ detached = true
 all = ["style", "typing"]
 fmt = ["black {args:.}", "ruff check --fix {args:.}", "style"]
 style = ["ruff check {args:.}", "black --check --diff {args:.}"]
-typing = "mypy --install-types --non-interactive {args:csa_header}"
+typing = "mypy --install-types --non-interactive {args:csa_header tests/typing}"
 
 [tool.black]
 line-length = 120

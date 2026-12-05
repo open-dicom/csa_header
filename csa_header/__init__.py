@@ -9,5 +9,6 @@ see `this
 
 from csa_header.ascii import CsaAsciiHeader
 from csa_header.header import CsaHeader
+from csa_header.tags import CsaTag, CsaValue
 
-__all__ = ["CsaAsciiHeader", "CsaHeader"]
+__all__ = ["CsaAsciiHeader", "CsaHeader", "CsaTag", "CsaValue"]
