@@ -11,6 +11,7 @@ Thank you for your interest in contributing to csa_header! This project aims to 
 - [Testing](#testing)
 - [Code Style](#code-style)
 - [Submitting Changes](#submitting-changes)
+- [Releasing (maintainers)](#releasing-maintainers)
 - [Reporting Issues](#reporting-issues)
 
 ## Code of Conduct
@@ -282,6 +283,16 @@ def parse_tag(self, data: bytes) -> dict[str, int | float | str]:
 - Maintainers will review your PR
 - Address feedback by pushing new commits
 - Once approved, maintainers will merge your PR
+
+## Releasing (maintainers)
+
+1. Open a release PR that sets `csa_header/__about__.py`'s version and moves the CHANGELOG `[Unreleased]` entries
+   under the new version.
+2. Once it is merged, publish a GitHub release whose tag is `v` plus that version, such as `v2.2.0`.
+3. The [Release workflow](.github/workflows/release.yml) builds the sdist and wheel and checks that their version
+   matches the tag. After a maintainer approves the `pypi` environment's deployment, it publishes them to PyPI
+   through trusted publishing, then attaches them to the GitHub release with build provenance.
+4. Zenodo archives the release and mints its DOI on its own.
 
 ## Reporting Issues
 

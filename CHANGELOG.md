@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Releases are published to PyPI from GitHub Actions through trusted publishing, with PEP 740 attestations. The
+  wheel and sdist attached to each GitHub release carry build provenance, which `gh attestation verify` checks.
+
 ### Changed
 - **numpy is no longer installed with csa_header.** csa_header never imported it; pydicom is now its only
   dependency.
