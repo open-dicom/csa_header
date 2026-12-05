@@ -23,3 +23,16 @@ NEGATIVE_ITEM_LENGTH: str = (
     "Invalid item length! Item length {item_len} at byte position {pointer} is negative.\n"
     "This indicates a corrupted or crafted CSA header."
 )
+
+TRUNCATED_HEADER: str = (
+    "The CSA header ends before tag #{i_tag} is complete ({header_size} bytes).\n"
+    "This indicates a truncated or corrupted CSA header."
+)
+
+INVALID_ITEM_VALUE: str = "Item value {value!r} is not a valid {vr} value."
+
+TAG_READ_ERROR: str = "Could not read CSA tag {name!r} (#{i_tag}): {error}"
+
+NON_TEXT_PROTOCOL: str = (
+    "CSA tag {name!r} (#{i_tag}) holds {n_values} values, but an ASCCONV protocol is one text value."
+)
