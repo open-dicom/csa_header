@@ -10,6 +10,9 @@ of doctests.
 
 from __future__ import annotations
 
+import doctest
+import re
+from pathlib import Path
 from unittest import TestCase
 
 import pytest
@@ -23,13 +26,13 @@ except ImportError:
 
 
 class TestQuickstartExample(TestCase):
-    """Validate the README quickstart example (lines 96-113)."""
+    """Validate the README quickstart example ("Option 1: Using Example Data")."""
 
     @pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
     def test_quickstart_with_example_data(self):
         """Test the main quickstart example from README.
 
-        This validates the code at README lines 96-113:
+        This validates the code of the README's "Option 1: Using Example Data":
         - Using fetch_example_dicom()
         - Reading DICOM with pydicom
         - Extracting CSA Series Header (0x29, 0x1020)
@@ -74,13 +77,13 @@ class TestQuickstartExample(TestCase):
 
 
 class TestASCCONVProtocolExample(TestCase):
-    """Validate the ASCCONV protocol extraction example (README lines 175-184)."""
+    """Validate ASCCONV protocol extraction on the example DICOM."""
 
     @pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
     def test_ascconv_protocol_extraction(self):
         """Test ASCCONV protocol extraction example from README.
 
-        This validates the code at README lines 175-184:
+        This validates, on the example DICOM:
         - Extracting MrPhoenixProtocol from parsed CSA
         - Accessing nested protocol parameters
         """
@@ -287,3 +290,73 @@ class TestXAEnhancedExample(TestCase):
         protocol = self.read_protocol(pydicom.dcmread(fetch_example_dicom_or_skip()))
         self.assertIsInstance(protocol, dict)
         self.assertIn("sSliceArray", protocol)
+
+
+#: The README, whose "Advanced Usage" snippets these tests run as written.
+README_PATH = Path(__file__).parent.parent / "README.md"
+
+#: Pattern of a level-2 or level-3 Markdown heading line.
+MARKDOWN_HEADING_PATTERN = re.compile(r"^#{2,3} ", re.MULTILINE)
+
+#: README sections whose snippets run on the bundled CSA headers.
+ADVANCED_USAGE_SECTIONS = [
+    "Extracting ASCCONV Protocol",
+    "Diffusion MRI (DWI) Parameters",
+    "Functional MRI (fMRI) Parameters",
+]
+
+
+def get_readme_python_block(heading: str) -> str:
+    """
+    Return the first ```python block under a README heading.
+
+    Parameters
+    ----------
+    heading : str
+        Text of the level-3 heading, without the leading ``###``
+
+    Returns
+    -------
+    str
+        The code block's content
+    """
+    readme = README_PATH.read_text(encoding="utf-8")
+    section = readme.split(f"### {heading}\n", 1)[1]
+    next_heading = MARKDOWN_HEADING_PATTERN.search(section)
+    if next_heading:
+        section = section[: next_heading.start()]
+    return section.split("```python\n", 1)[1].split("```", 1)[0]
+
+
+def build_siemens_dataset() -> pydicom.Dataset:
+    """
+    Build a dataset holding the bundled DWI image and rsfMRI series CSA headers.
+
+    Returns
+    -------
+    pydicom.Dataset
+        Dataset with a ``SIEMENS CSA HEADER`` private block
+    """
+    from tests.fixtures import DWI_CSA_IMAGE_HEADER_INFO, RSFMRI_CSA_SERIES_HEADER_INFO
+
+    dataset = pydicom.Dataset()
+    csa_block = dataset.private_block(0x0029, "SIEMENS CSA HEADER", create=True)
+    csa_block.add_new(0x10, "OB", DWI_CSA_IMAGE_HEADER_INFO.read_bytes())
+    csa_block.add_new(0x20, "OB", RSFMRI_CSA_SERIES_HEADER_INFO.read_bytes())
+    return dataset
+
+
+@pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
+@pytest.mark.parametrize("heading", ADVANCED_USAGE_SECTIONS)
+def test_advanced_usage_snippet_runs_as_written(heading: str):
+    """Each "Advanced Usage" snippet runs unchanged and prints exactly what the README shows."""
+    from csa_header import CsaHeader
+
+    snippet = get_readme_python_block(heading)
+    namespace = {"dcm": build_siemens_dataset(), "CsaHeader": CsaHeader}
+    doctest_case = doctest.DocTestParser().get_doctest(snippet, namespace, heading, str(README_PATH), 0)
+    failure_reports: list[str] = []
+    runner = doctest.DocTestRunner(verbose=False)
+    runner.run(doctest_case, out=failure_reports.append)
+    assert doctest_case.examples, f"No examples found under {heading!r}"
+    assert runner.failures == 0, "".join(failure_reports)

@@ -30,11 +30,11 @@ class Unpacker:
     True
     >>> upk.unpack('2s') == (b'34',)
     True
-    >>> upk.ptr
+    >>> upk.pointer
     4
     >>> upk.read(3) == b'567'
     True
-    >>> upk.ptr
+    >>> upk.pointer
     7
     """
 

@@ -146,15 +146,7 @@ class CsaAsciiHeader:
 
     def parse(self) -> dict[str, Any]:
         """
-        Parses ``ASCCONV`` header values as dict of dicts / list / scalars.
-        :class:`~csa_header.ascii.element.CsaAsciiElement`
-        instances (or all if left None) as a dictionary.
-
-        Parameters
-        ----------
-        elements : list, optional
-            :class:`~csa_header.ascii.element.CsaAsciiElement`
-            instances, by default None
+        Parses the ``ASCCONV`` protocol into nested dicts, lists and scalars.
 
         Returns
         -------

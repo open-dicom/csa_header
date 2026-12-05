@@ -26,9 +26,44 @@ except ImportError:
     print("NiBabel not available. Install with: pip install nibabel")
 
 
+#: ASCCONV protocols give times in microseconds.
+MICROSECONDS_PER_MILLISECOND = 1000
+
+#: Acquisition parameters read from the image CSA header, by the tag they come from.
+IMAGE_HEADER_PARAMETERS = {
+    "slice_times": "MosaicRefAcqTimes",  # Crucial for fMRI slice timing correction
+    "n_slices_mosaic": "NumberOfImagesInMosaic",
+    "phase_encoding_positive": "PhaseEncodingDirectionPositive",
+    "b_value": "B_value",  # Diffusion weighting
+    "gradient_direction": "DiffusionGradientDirection",
+    "slice_position": "SlicePosition_PCS",
+}
+
+
+def get_tag_value(csa_header_info, tag_name):
+    """
+    Return the value of one tag of a parsed CSA header.
+
+    Parameters
+    ----------
+    csa_header_info : dict or None
+        Parsed CSA header, as returned by ``CsaHeader.read()``
+    tag_name : str
+        Name of the tag, such as ``'B_value'``
+
+    Returns
+    -------
+    Any
+        The tag's value, or None if the header or the tag is missing
+    """
+    if not csa_header_info or tag_name not in csa_header_info:
+        return None
+    return csa_header_info[tag_name]["value"]
+
+
 def extract_csa_from_dicom(dicom_path):
     """
-    Extract CSA header from a Siemens DICOM file.
+    Extract the CSA headers from a Siemens DICOM file.
 
     Parameters
     ----------
@@ -38,7 +73,9 @@ def extract_csa_from_dicom(dicom_path):
     Returns
     -------
     dict
-        Parsed CSA header information
+        The parsed image header, usually (0029,1010), as ``'image_header'``,
+        and the parsed series header, usually (0029,1020), as
+        ``'series_header'``. Either is None if the file has no such header.
     """
     # Load DICOM file
     dcm = pydicom.dcmread(dicom_path)
@@ -50,29 +87,20 @@ def extract_csa_from_dicom(dicom_path):
     if "SIEMENS" not in dcm.Manufacturer.upper():
         raise ValueError(f"Not a Siemens file (manufacturer: {dcm.Manufacturer})")
 
-    # CSA headers are stored in private tags 0029,1010 and 0029,1020
-    # Series Header (0x0029, 0x1010)
-    series_header_info = None
-    if (0x0029, 0x1010) in dcm:
-        series_header_data = dcm[0x0029, 0x1010].value
-        csa = CsaHeader(series_header_data)
-        series_header_info = csa.read()
-        print(f"Series header contains {len(series_header_info)} tags")
-
-    # Image Header (0x0029, 0x1020)
-    image_header_info = None
-    if (0x0029, 0x1020) in dcm:
-        image_header_data = dcm[0x0029, 0x1020].value
-        csa = CsaHeader(image_header_data)
-        image_header_info = csa.read()
-        print(f"Image header contains {len(image_header_info)} tags")
-
-    return {"series_header": series_header_info, "image_header": image_header_info}
+    # from_dicom() finds each header through its private creator
+    csa_headers = {}
+    for csa_type in ("image", "series"):
+        csa_header = CsaHeader.from_dicom(dcm, csa_type)
+        csa_header_info = csa_header.read() if csa_header else None
+        if csa_header_info:
+            print(f"{csa_type.capitalize()} header contains {len(csa_header_info)} tags")
+        csa_headers[f"{csa_type}_header"] = csa_header_info
+    return csa_headers
 
 
 def get_acquisition_parameters(dicom_path):
     """
-    Extract common MRI acquisition parameters from CSA headers.
+    Extract common MRI acquisition parameters from the image CSA header.
 
     Parameters
     ----------
@@ -82,52 +110,23 @@ def get_acquisition_parameters(dicom_path):
     Returns
     -------
     dict
-        Common acquisition parameters
+        Common acquisition parameters, for the tags the header holds
     """
-    csa_headers = extract_csa_from_dicom(dicom_path)
+    image_header = extract_csa_from_dicom(dicom_path)["image_header"]
     params = {}
-
-    # Extract parameters from series header if available
-    if csa_headers["series_header"]:
-        series = csa_headers["series_header"]
-
-        # Slice timing information (crucial for fMRI analysis)
-        if "MosaicRefAcqTimes" in series:
-            params["slice_times"] = series["MosaicRefAcqTimes"]
-
-        # Number of echoes
-        if "NumberOfImagesInMosaic" in series:
-            params["n_slices_mosaic"] = series["NumberOfImagesInMosaic"]
-
-        # Phase encoding direction
-        if "PhaseEncodingDirectionPositive" in series:
-            params["phase_encoding_positive"] = series["PhaseEncodingDirectionPositive"]
-
-    # Extract parameters from image header if available
-    if csa_headers["image_header"]:
-        image = csa_headers["image_header"]
-
-        # B-value for diffusion imaging
-        if "B_value" in image:
-            params["b_value"] = image["B_value"]
-
-        # Diffusion gradient direction
-        if "DiffusionGradientDirection" in image:
-            params["gradient_direction"] = image["DiffusionGradientDirection"]
-
-        # Slice position
-        if "SlicePosition_PCS" in image:
-            params["slice_position"] = image["SlicePosition_PCS"]
-
+    for param_name, tag_name in IMAGE_HEADER_PARAMETERS.items():
+        value = get_tag_value(image_header, tag_name)
+        if value is not None:
+            params[param_name] = value
     return params
 
 
 def get_ascconv_protocol(dicom_path):
     """
-    Extract the ASCCONV protocol parameters from CSA header.
+    Extract the ASCCONV protocol parameters from the series CSA header.
 
     The ASCCONV section contains detailed scanner protocol parameters
-    in a structured format.
+    in a structured format. csa_header parses it into a nested dictionary.
 
     Parameters
     ----------
@@ -136,21 +135,11 @@ def get_ascconv_protocol(dicom_path):
 
     Returns
     -------
-    dict
-        ASCCONV protocol dictionary
+    dict or None
+        ASCCONV protocol dictionary, or None if the file has none
     """
-    csa_headers = extract_csa_from_dicom(dicom_path)
-
-    # ASCCONV is typically in the series header under MrPhoenixProtocol
-    if csa_headers["series_header"] and "MrPhoenixProtocol" in csa_headers["series_header"]:
-        protocol_text = csa_headers["series_header"]["MrPhoenixProtocol"]
-
-        # The protocol is stored as a string in ASCCONV format
-        # csa_header automatically parses it into a nested dictionary
-        if isinstance(protocol_text, dict):
-            return protocol_text
-
-    return None
+    series_header = extract_csa_from_dicom(dicom_path)["series_header"]
+    return get_tag_value(series_header, "MrPhoenixProtocol")
 
 
 def extract_dwi_parameters(dicom_path):
@@ -170,25 +159,14 @@ def extract_dwi_parameters(dicom_path):
     params = get_acquisition_parameters(dicom_path)
     protocol = get_ascconv_protocol(dicom_path)
 
-    dwi_params = {}
-
-    # B-value from CSA header
-    if "b_value" in params:
-        dwi_params["b_value"] = params["b_value"]
-
-    # Gradient direction from CSA header
-    if "gradient_direction" in params:
-        dwi_params["gradient_direction"] = params["gradient_direction"]
+    dwi_params = {key: params[key] for key in ("b_value", "gradient_direction") if key in params}
 
     # Additional DWI parameters from protocol
-    if protocol:
-        # Number of diffusion directions
-        if "sDiffusion" in protocol and "lDiffDirections" in protocol["sDiffusion"]:
-            dwi_params["n_directions"] = protocol["sDiffusion"]["lDiffDirections"]
-
-        # Diffusion scheme
-        if "sDiffusion" in protocol and "dsScheme" in protocol["sDiffusion"]:
-            dwi_params["diffusion_scheme"] = protocol["sDiffusion"]["dsScheme"]
+    diffusion = protocol.get("sDiffusion", {}) if protocol else {}
+    if "lDiffDirections" in diffusion:
+        dwi_params["n_directions"] = diffusion["lDiffDirections"]
+    if "dsScheme" in diffusion:
+        dwi_params["diffusion_scheme"] = diffusion["dsScheme"]
 
     return dwi_params
 
@@ -226,16 +204,14 @@ def extract_fmri_parameters(dicom_path):
 
     # Additional fMRI parameters from protocol
     if protocol:
-        # TR (Repetition Time)
-        if "alTR" in protocol and len(protocol["alTR"]) > 0:
-            fmri_params["TR_ms"] = protocol["alTR"][0]
-
-        # TE (Echo Time)
-        if "alTE" in protocol and len(protocol["alTE"]) > 0:
-            fmri_params["TE_ms"] = protocol["alTE"][0]
+        # TR and TE (Repetition and Echo Time) are in microseconds
+        if protocol.get("alTR"):
+            fmri_params["TR_ms"] = protocol["alTR"][0] / MICROSECONDS_PER_MILLISECOND
+        if protocol.get("alTE"):
+            fmri_params["TE_ms"] = protocol["alTE"][0] / MICROSECONDS_PER_MILLISECOND
 
         # Flip angle
-        if "adFlipAngleDegree" in protocol and len(protocol["adFlipAngleDegree"]) > 0:
+        if protocol.get("adFlipAngleDegree"):
             fmri_params["flip_angle"] = protocol["adFlipAngleDegree"][0]
 
     return fmri_params

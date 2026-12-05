@@ -190,7 +190,7 @@ We use automated tools to maintain consistent code style:
 ### Formatting
 
 - **Black**: Code formatter (line length: 120)
-- **Ruff**: Fast linter and formatter
+- **Ruff**: Fast linter
 
 ```bash
 # Check style
@@ -330,9 +330,6 @@ Use the feature request template and include:
 # Enter development shell
 hatch shell
 
-# Run tests in watch mode (if using pytest-watch)
-hatch run test:test -- --watch
-
 # Generate coverage report
 hatch run test:cov-html
 
@@ -346,7 +343,7 @@ find . -type d -name ".pytest_cache" -exec rm -rf {} +
 
 ### Working with Test Data
 
-- Test data files are in `tests/data/`
+- Test data files are in `tests/files/`
 - Use existing CSA header samples when possible
 - For synthetic test data, use `struct.pack()` to create binary data
 - Document test data format and source
@@ -372,7 +369,7 @@ csa_header/
 │   ├── test_header.py
 │   ├── test_unpacker.py
 │   ├── fixtures.py
-│   └── data/            # Test data files
+│   └── files/           # Test data files
 ├── pyproject.toml       # Project configuration
 ├── README.md
 └── CONTRIBUTING.md      # This file

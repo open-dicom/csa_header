@@ -40,6 +40,7 @@ class TestExamplesModule:
         assert info["name"] == "mprage_example_anon.dcm"
         assert info["doi"] == "10.5281/zenodo.17482132"
         assert "sha256:" in info["checksum"]
+        assert info["url"] == "https://zenodo.org/api/records/17482132/files/mprage_example_anon.dcm/content"
 
     def test_get_example_info_specific_file(self):
         """Test getting info about a specific file."""

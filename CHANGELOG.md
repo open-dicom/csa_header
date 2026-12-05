@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ValueError` or `AscconvParseError` keeps working. Code that catches `struct.error` should catch `CsaReadError`.
 
 ### Fixed
+- **README examples that gave wrong answers.** The diffusion and fMRI examples swapped the image (0029,1010) and series
+  (0029,1020) headers, so the diffusion example printed no b-value. The ASCCONV example raised `KeyError`, and it
+  reported TR and TE in microseconds labelled as milliseconds. The examples now use `from_dicom()`, and the tests run
+  them as written.
+- **`examples/nibabel_integration.py`** read the wrong header for each tag and returned whole tag dicts instead of
+  their values, so it found no diffusion parameters and no protocol. It also reports TR and TE in milliseconds now.
+- `csa_header.examples.get_example_info()` returned a malformed download URL.
+- The README no longer claims support for type 1 CSA headers, which csa_header has never read correctly.
 - A `MrPhoenixProtocol` tag without items now reads as `None`, like any other empty tag, instead of raising
   `TypeError`.
 
