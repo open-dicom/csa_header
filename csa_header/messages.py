@@ -18,3 +18,8 @@ TOO_MANY_ITEMS: str = (
     "Expected {expected} items (VM={vm}) but found more non-empty items at index {i_item}.\n"
     "This may indicate a malformed CSA header."
 )
+
+NEGATIVE_ITEM_LENGTH: str = (
+    "Invalid item length! Item length {item_len} at byte position {pointer} is negative.\n"
+    "This indicates a corrupted or crafted CSA header."
+)
