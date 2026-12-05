@@ -56,7 +56,7 @@ class CsaAsciiHeader:
         self._header = header
 
         # Property cache
-        self._parsed: dict[str, dict] = {}
+        self._parsed: dict[str, Any] = {}
 
     @classmethod
     def from_dicom(cls, dcm_data: pydicom.Dataset) -> CsaAsciiHeader | None:
@@ -144,7 +144,7 @@ class CsaAsciiHeader:
 
         return sds_block[element_offset].value
 
-    def parse(self) -> dict:
+    def parse(self) -> dict[str, Any]:
         """
         Parses ``ASCCONV`` header values as dict of dicts / list / scalars.
         :class:`~csa_header.ascii.element.CsaAsciiElement`
@@ -164,7 +164,7 @@ class CsaAsciiHeader:
         return parse_ascconv(self._header, '""')[0]
 
     @property
-    def parsed(self) -> dict:
+    def parsed(self) -> dict[str, Any]:
         """
         Caches the parsed dictionary as a private attribute.
 
