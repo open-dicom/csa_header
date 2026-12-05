@@ -45,7 +45,7 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
 - **ASCCONV Support**: Automatic parsing of embedded ASCCONV protocol parameters
 - **Type-Safe**: Complete type hints for all public APIs
 - **Well-Tested**: Tested on Linux, macOS and Windows with every supported Python version
-- **Python 3.10+**: Modern Python with support through Python 3.14
+- **Python 3.10+**: Modern Python with support through Python 3.15
 - **NiBabel Compatible**: Integrates seamlessly with neuroimaging workflows
 
 ### Supported DICOM Formats
