@@ -88,10 +88,11 @@ sWipMemBlock.alFree[5]	 = 	1
 
 
 def atom_seq_same(seq1, seq2):
+    """Return whether two atom sequences match; `seq2` gives each atom's AST node class."""
     if len(seq1) != len(seq2):
         return False
     for a1, a2 in zip(seq1, seq2, strict=True):
-        if not isinstance(a1[0], type(a2[0])) or a1[1] != a2[1] or a1[2] != a2[2]:
+        if not isinstance(a1[0], a2[0]) or a1[1] != a2[1] or a1[2] != a2[2]:
             return False
     return True
 
@@ -99,15 +100,15 @@ def atom_seq_same(seq1, seq2):
 def test_assign_to_atoms():
     assign = ast.parse("foo = 64").body[0]
     atoms = assign_to_atoms(assign)
-    assert atom_seq_same(atoms, [(ast.Name(), int, "foo")])
+    assert atom_seq_same(atoms, [(ast.Name, int, "foo")])
     assign = ast.parse("foo.bar.baz = 64").body[0]
     atoms = assign_to_atoms(assign)
     assert atom_seq_same(
         atoms,
         [
-            (ast.Name(), dict, "foo"),
-            (ast.Attribute(), dict, "bar"),
-            (ast.Attribute(), int, "baz"),
+            (ast.Name, dict, "foo"),
+            (ast.Attribute, dict, "bar"),
+            (ast.Attribute, int, "baz"),
         ],
     )
     assign = ast.parse("foo[0].bar.baz = 64").body[0]
@@ -115,10 +116,10 @@ def test_assign_to_atoms():
     assert atom_seq_same(
         atoms,
         [
-            (ast.Name(), list, "foo"),
-            (ast.Subscript(), dict, 0),
-            (ast.Attribute(), dict, "bar"),
-            (ast.Attribute(), int, "baz"),
+            (ast.Name, list, "foo"),
+            (ast.Subscript, dict, 0),
+            (ast.Attribute, dict, "bar"),
+            (ast.Attribute, int, "baz"),
         ],
     )
     # Can set the default type.
@@ -126,10 +127,10 @@ def test_assign_to_atoms():
     assert atom_seq_same(
         atoms,
         [
-            (ast.Name(), list, "foo"),
-            (ast.Subscript(), dict, 0),
-            (ast.Attribute(), dict, "bar"),
-            (ast.Attribute(), list, "baz"),
+            (ast.Name, list, "foo"),
+            (ast.Subscript, dict, 0),
+            (ast.Attribute, dict, "bar"),
+            (ast.Attribute, list, "baz"),
         ],
     )
     assign = ast.parse("foo, bar = 1, 2").body[0]

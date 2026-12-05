@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **numpy is no longer installed with csa_header.** csa_header never imported it; pydicom is now its only
   dependency.
+- Python 3.15 is now tested in CI and listed in the package classifiers.
 
 ### Security
 - **Crafted CSA headers can no longer hang `CsaHeader.read()`.** An item with a negative length moved the reader
