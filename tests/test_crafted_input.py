@@ -131,6 +131,20 @@ def test_empty_protocol_tag_reads_as_none():
     assert CsaHeader(raw).read()["MrPhoenixProtocol"]["value"] is None
 
 
+def test_multi_valued_protocol_tag_raises_csa_read_error():
+    """An ASCII header tag holding several values can't be one protocol text."""
+    protocol_parts = [b"### ASCCONV BEGIN ###\x00", b"### ASCCONV END ###\x00"]
+    vm = 0  # VM 0 means "as many values as there are items".
+    tag = b"MrPhoenixProtocol".ljust(64, b"\x00") + struct.pack("<i", vm) + b"UN\x00\x00"
+    tag += struct.pack("<3i", 0, len(protocol_parts), CHECK_BIT)
+    items = b"".join(
+        struct.pack("<4i", len(part), len(part), 0, 0) + part + b"\x00" * (-len(part) % 4) for part in protocol_parts
+    )
+    raw = CSA2_PREFIX + struct.pack("<2I", 1, CHECK_BIT) + tag + items
+    with pytest.raises(CsaReadError, match="holds 2 values"):
+        CsaHeader(raw).read()
+
+
 #: ASCCONV lines that are not valid ASCCONV, as found by fuzzing.
 MALFORMED_ASCCONV_LINES = {
     "digit-named member before the end": "sA.0.lB\t = \t1",
