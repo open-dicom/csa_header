@@ -25,12 +25,13 @@ Parse CSA header information from Siemens MRI acquisitions with Python.
 Some Siemens MRI scans may include CSA headers that provide valuable information about the acquisition and storage of the data. These headers are stored as [private data elements](https://dicom.nema.org/medical/dicom/current/output/html/part05.html#sect_7.8), usually looking something like:
 
 ```
-(0029, 1010) CSA Image Header Type          OB: 'IMAGE NUM 4'
-(0029, 1010) CSA Image Header Version       OB: '20100114'
-(0029, 1010) CSA Image Header Info          OB: Array of 11560 bytes
-(0029, 1020) CSA Series Header Type         OB: 'MR'
-(0029, 1020) CSA Series Header Version      OB: '20100114'
-(0029, 1020) CSA Series Header Info         OB: Array of 80248 bytes
+(0029,0010) Private Creator                     LO: 'SIEMENS CSA HEADER'
+(0029,1008) [CSA Image Header Type]             CS: 'IMAGE NUM 4'
+(0029,1009) [CSA Image Header Version]          LO: '20100114'
+(0029,1010) [CSA Image Header Info]             OB: Array of 11560 elements
+(0029,1018) [CSA Series Header Type]            CS: 'MR'
+(0029,1019) [CSA Series Header Version]         LO: '20100114'
+(0029,1020) [CSA Series Header Info]            OB: Array of 80248 elements
 ```
 
 The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encoded information which is crucial for the correct interpretation of the associated acquisition data.
@@ -40,7 +41,8 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
 ## Features
 
 - **Fast and Lightweight**: A single dependency (pydicom)
-- **Comprehensive Parsing**: Supports both CSA header types (Type 1 and Type 2)
+- **Comprehensive Parsing**: Reads CSA type 2 headers (the `SV10` format of syngo MR VB and later). The older type 1
+  format is not supported
 - **XA Enhanced Support**: Reads the MR protocol of syngo MR XA30, XA60 and later Enhanced DICOMs
 - **ASCCONV Support**: Automatic parsing of embedded ASCCONV protocol parameters
 - **Typed**: Ships its type hints (`py.typed`), and `read()` returns `dict[str, CsaTag]`
@@ -229,14 +231,13 @@ read protocol values from both:
 CSA headers often contain the complete scanner protocol in ASCCONV format under the `MrPhoenixProtocol` tag. This is automatically parsed into a nested dictionary:
 
 ```python
->>> parsed_csa = CsaHeader(raw_csa).read()
->>> protocol = parsed_csa.get('MrPhoenixProtocol')
->>> if protocol:
-...     # Access protocol parameters
-...     tr = protocol['alTR'][0]  # Repetition time
-...     te = protocol['alTE'][0]  # Echo time
-...     print(f"TR: {tr} ms, TE: {te} ms")
-TR: 2000 ms, TE: 30 ms
+>>> series_header = CsaHeader.from_dicom(dcm, 'series').read()
+>>> protocol = series_header['MrPhoenixProtocol']['value']
+>>> # ASCCONV gives times in microseconds
+>>> tr = protocol['alTR'][0] / 1000  # Repetition time
+>>> te = protocol['alTE'][0] / 1000  # Echo time
+>>> print(f"TR: {tr} ms, TE: {te} ms")
+TR: 2000.0 ms, TE: 30.0 ms
 ```
 
 ### Diffusion MRI (DWI) Parameters
@@ -244,12 +245,12 @@ TR: 2000 ms, TE: 30 ms
 Extract diffusion-specific parameters for DTI/DWI analysis:
 
 ```python
->>> # From image header (0x0029, 0x1020)
->>> image_header = CsaHeader(dcm[0x0029, 0x1020].value).read()
->>> b_value = image_header.get('B_value')
->>> gradient = image_header.get('DiffusionGradientDirection')
+>>> # From the image header, usually (0x0029, 0x1010)
+>>> image_header = CsaHeader.from_dicom(dcm, 'image').read()
+>>> b_value = image_header['B_value']['value']
+>>> gradient = image_header['DiffusionGradientDirection']['value']
 >>> print(f"B-value: {b_value}, Gradient: {gradient}")
-B-value: 1000, Gradient: [0.707, 0.707, 0.0]
+B-value: 0, Gradient: [0.57735026, 0.57735038, 0.57735032]
 ```
 
 ### Functional MRI (fMRI) Parameters
@@ -257,12 +258,12 @@ B-value: 1000, Gradient: [0.707, 0.707, 0.0]
 Extract slice timing for slice timing correction:
 
 ```python
->>> # From series header (0x0029, 0x1010)
->>> series_header = CsaHeader(dcm[0x0029, 0x1010].value).read()
->>> slice_times = series_header.get('MosaicRefAcqTimes')
->>> n_slices = series_header.get('NumberOfImagesInMosaic')
+>>> # Also from the image header, usually (0x0029, 0x1010)
+>>> image_header = CsaHeader.from_dicom(dcm, 'image').read()
+>>> slice_times = image_header['MosaicRefAcqTimes']['value']
+>>> n_slices = image_header['NumberOfImagesInMosaic']['value']
 >>> print(f"Slice times: {slice_times[:3]}... ({n_slices} slices)")
-Slice times: [0.0, 52.5, 105.0]... (64 slices)
+Slice times: [0.0, 1380.0, 277.5]... (9 slices)
 ```
 
 ## Integration with NiBabel
@@ -287,7 +288,7 @@ if csa_header:
     data = nib_img.get_fdata()
 
     # Use CSA for metadata
-    slice_times = csa_info.get('MosaicRefAcqTimes', [])
+    slice_times = csa_info.get('MosaicRefAcqTimes', {}).get('value') or []
 
     print(f"Image shape: {data.shape}")
     print(f"Slice timing from CSA: {len(slice_times)} time points")
@@ -352,7 +353,7 @@ python examples/nibabel_integration.py path/to/siemens_dicom.dcm
 This package uses [`hatch`](https://hatch.pypa.io/) to manage development and packaging. To run the tests, simply run:
 
 ```
-hatch run test
+hatch run test:test
 ```
 
 ### Coverage
@@ -360,13 +361,13 @@ hatch run test
 To run the tests with [`coverage`](https://coverage.readthedocs.io/), run:
 
 ```
-hatch run cov
+hatch run test:cov
 ```
 
 Or, to automatically generate an HTML report and open it in your default browser:
 
-```hatch
-hatch run cov-show
+```
+hatch run test:cov-show
 ```
 
 ## Contributing

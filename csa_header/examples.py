@@ -121,7 +121,7 @@ def fetch_example_dicom(filename="mprage_example_anon.dcm"):
         path=pooch.os_cache("csa_header"),
         base_url="",  # Empty base_url since we provide full URLs
         registry={filename: REGISTRY[filename]},  # Include hash in registry
-        urls={filename: f"https://zenodo.org/api/records/{ZENODO_RECORD_ID}/files/{filename}/content"},
+        urls={filename: ZENODO_BASE_URL.format(fpath=filename)},
     )
 
     # Fetch the file (downloads if not cached, validates checksum)
@@ -183,7 +183,7 @@ def get_example_info(filename="mprage_example_anon.dcm"):
     return {
         "name": filename,
         "checksum": REGISTRY[filename],
-        "url": ZENODO_BASE_URL + filename,
+        "url": ZENODO_BASE_URL.format(fpath=filename),
         "doi": ZENODO_DOI,
     }
 

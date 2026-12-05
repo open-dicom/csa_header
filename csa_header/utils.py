@@ -22,16 +22,18 @@ NULL: bytes = b"\x00"
 
 def strip_to_null(string: bytes) -> bytes | str:
     """
-    Strip string to first null.
+    Strip a byte string to its first null byte.
 
     Parameters
     ----------
-    s : bytes
+    string : bytes
+        Byte string that may contain a null byte
 
     Returns
     -------
-    sdash : str
-       s stripped to first occurrence of null (0)
+    bytes or str
+        `string` up to its first null byte, decoded as latin-1, or `string`
+        unchanged (still bytes) if it holds no null byte
     """
     zero_position = string.find(NULL)
     if zero_position == -1:
