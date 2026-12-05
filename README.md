@@ -39,7 +39,7 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
 
 ## Features
 
-- **Fast and Lightweight**: Minimal dependencies (numpy, pydicom)
+- **Fast and Lightweight**: A single dependency (pydicom)
 - **Comprehensive Parsing**: Supports both CSA header types (Type 1 and Type 2)
 - **XA Enhanced Support**: Reads the MR protocol of syngo MR XA30, XA60 and later Enhanced DICOMs
 - **ASCCONV Support**: Automatic parsing of embedded ASCCONV protocol parameters

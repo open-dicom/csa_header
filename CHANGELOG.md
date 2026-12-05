@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **numpy is no longer installed with csa_header.** csa_header never imported it; pydicom is now its only
+  dependency.
+
 ### Security
 - **Crafted CSA headers can no longer hang `CsaHeader.read()`.** An item with a negative length moved the reader
   backwards, so a 116-byte header could make `read()` re-read one item up to 2³¹ times. Negative item lengths now raise
