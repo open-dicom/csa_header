@@ -6,6 +6,7 @@ import struct
 
 import pytest
 
+import csa_header
 from csa_header.ascii.ascconv import MAX_ASCCONV_INDEX_GAP, AscconvParseError, parse_ascconv, parse_ascconv_text
 from csa_header.exceptions import CsaError, CsaReadError
 from csa_header.header import CsaHeader
@@ -166,6 +167,13 @@ def test_malformed_ascconv_line_raises_ascconv_parse_error(line: str):
     with pytest.raises(AscconvParseError) as caught:
         parse_ascconv(protocol, '""')
     assert isinstance(caught.value, CsaReadError)
+
+
+def test_errors_are_importable_from_the_package():
+    """The errors read() raises can be imported from csa_header itself."""
+    assert csa_header.CsaError is CsaError
+    assert csa_header.CsaReadError is CsaReadError
+    assert {"CsaError", "CsaReadError"} <= set(csa_header.__all__)
 
 
 def test_exception_hierarchy():

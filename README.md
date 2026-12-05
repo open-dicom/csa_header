@@ -66,6 +66,7 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
   - [Extracting ASCCONV Protocol](#extracting-ascconv-protocol)
   - [Diffusion MRI (DWI) Parameters](#diffusion-mri-dwi-parameters)
   - [Functional MRI (fMRI) Parameters](#functional-mri-fmri-parameters)
+  - [Handling Malformed Headers](#handling-malformed-headers)
 - [Integration with NiBabel](#integration-with-nibabel)
 - [Examples](#examples)
 - [Tests](#tests)
@@ -265,6 +266,24 @@ Extract slice timing for slice timing correction:
 >>> print(f"Slice times: {slice_times[:3]}... ({n_slices} slices)")
 Slice times: [0.0, 1380.0, 277.5]... (9 slices)
 ```
+
+### Handling Malformed Headers
+
+`read()` raises `CsaReadError` for any truncated or corrupted CSA header, and `AscconvParseError`, a subclass, for an
+invalid ASCCONV protocol. One `except CsaReadError` lets a batch job skip such files:
+
+```python
+>>> from csa_header import CsaHeader, CsaReadError
+>>> truncated = dcm[0x0029, 0x1010].value[:100]
+>>> try:
+...     image_header = CsaHeader(truncated).read()
+... except CsaReadError:
+...     image_header = None  # Skip this file
+>>> print(image_header)
+None
+```
+
+`CsaReadError` is also a `ValueError`, so existing `except ValueError` handlers catch it too.
 
 ## Integration with NiBabel
 

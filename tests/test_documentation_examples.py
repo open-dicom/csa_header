@@ -303,6 +303,7 @@ ADVANCED_USAGE_SECTIONS = [
     "Extracting ASCCONV Protocol",
     "Diffusion MRI (DWI) Parameters",
     "Functional MRI (fMRI) Parameters",
+    "Handling Malformed Headers",
 ]
 
 

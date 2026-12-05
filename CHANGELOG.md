@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `CsaError` and `CsaReadError` can be imported from `csa_header`, as well as from `csa_header.exceptions`. The README
+  shows how to skip files with a malformed CSA header.
+
 ## [2.2.0] - 2026-12-05
 
 ### Added
