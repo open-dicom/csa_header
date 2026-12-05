@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Crafted CSA headers can no longer hang `CsaHeader.read()`.** An item with a negative length moved the reader
+  backwards, so a 116-byte header could make `read()` re-read one item up to 2³¹ times. Negative item lengths now raise
+  `CsaReadError`.
+- **Crafted ASCCONV protocols can no longer exhaust memory.** A line such as `sA[100000000] = 1` padded a list with
+  100 million `None` entries (about 800 MB). An index more than 1024 entries past the end of its list now raises
+  `AscconvParseError`. Real protocols jump at most 63 entries past a list's end.
+
 ## [2.1.0] - 2026-12-03
 
 ### Added

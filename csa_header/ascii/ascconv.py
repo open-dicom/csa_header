@@ -65,6 +65,12 @@ LITERAL_VALUE_TYPES = (int, float, str)
 #: Types of the literal values an ASCCONV assignment may negate.
 NUMERIC_VALUE_TYPES = (int, float)
 
+#: Most entries an assignment may add past the end of a list, as ``None``
+#: padding. Real protocols jump at most 63 entries past a list's end (measured
+#: on 8 protocols from syngo MR VB to XA60); the limit stops a crafted line such
+#: as ``sA[100000000] = 1`` from allocating gigabytes.
+MAX_ASCCONV_INDEX_GAP = 1024
+
 
 class AscconvParseError(Exception):
     """
@@ -152,12 +158,22 @@ def _create_subscript_in(maker: Callable, index: int, root: list) -> dict | list
     the list, and return this object.
 
     Can therefore modify `root` in place.
+
+    Raises
+    ------
+    AscconvParseError
+        `index` is more than :data:`MAX_ASCCONV_INDEX_GAP` entries past the end
+        of `root`
     """
     curr_n = len(root)
     if curr_n > index:
         return root[index]  # type: ignore[no-any-return]
+    gap = index - curr_n
+    if gap > MAX_ASCCONV_INDEX_GAP:
+        message = messages.INDEX_GAP_TOO_LARGE.format(index=index, gap=gap, max_gap=MAX_ASCCONV_INDEX_GAP)
+        raise AscconvParseError(message)
     obj = maker()
-    root += [None] * (index - curr_n) + [obj]
+    root += [None] * gap + [obj]
     return obj  # type: ignore[no-any-return]
 
 

@@ -7,3 +7,7 @@ BAD_ASCCONV_TYPE: str = "Atom {el} has type {maker}, but expecting type {expecte
 UNEXPECTED_LHS: str = "Unexpected LHS element: {target}"
 UNEXPECTED_RHS: str = "Unexpected RHS of assignment: {value}"
 UNEXPECTED_TARGET: str = "Unexpected target {target} in {el}"
+INDEX_GAP_TOO_LARGE: str = (
+    "Index {index} is {gap} entries past the end of its list (at most {max_gap} allowed). "
+    "This indicates a corrupted or crafted ASCCONV protocol."
+)

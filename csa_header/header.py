@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from csa_header.ascii import CsaAsciiHeader
 from csa_header.exceptions import CsaReadError
-from csa_header.messages import INVALID_CHECK_BIT, READ_OVERREACH, TOO_MANY_ITEMS
+from csa_header.messages import INVALID_CHECK_BIT, NEGATIVE_ITEM_LENGTH, READ_OVERREACH, TOO_MANY_ITEMS
 from csa_header.unpacker import Unpacker
 from csa_header.utils import VR_TO_TYPE, decode_latin1, strip_to_null
 
@@ -179,9 +179,14 @@ class CsaHeader:
         Raises
         ------
         CsaReadError
-            If reading would exceed header size
+            If the item length is negative, or reading would exceed header size
         """
         item_len = x1
+        # A negative length would move the reader backwards, so a crafted
+        # header could make it re-read the same item up to 2**31 times.
+        if item_len < 0:
+            message = NEGATIVE_ITEM_LENGTH.format(item_len=item_len, pointer=unpacker.pointer)
+            raise CsaReadError(message)
         destination = unpacker.pointer + item_len
         if destination > self.header_size:
             message = READ_OVERREACH.format(
