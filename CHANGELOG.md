@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **numpy is no longer installed with csa_header.** csa_header never imported it; pydicom is now its only
   dependency.
 - Python 3.15 is now tested in CI and listed in the package classifiers.
+- **Every parsing error is now a `CsaReadError`.** A truncated or malformed header used to raise `struct.error`,
+  `ValueError`, `SyntaxError`, `AttributeError` or `TypeError`, depending on where it broke. Now `CsaHeader.read()`
+  raises `CsaReadError`, naming the tag, and an invalid ASCCONV protocol raises `AscconvParseError`, naming the line.
+  `AscconvParseError` is now a `CsaReadError` subclass, and `CsaReadError` is also a `ValueError`, so code that catches
+  `ValueError` or `AscconvParseError` keeps working. Code that catches `struct.error` should catch `CsaReadError`.
+
+### Fixed
+- A `MrPhoenixProtocol` tag without items now reads as `None`, like any other empty tag, instead of raising
+  `TypeError`.
 
 ### Security
 - **Crafted CSA headers can no longer hang `CsaHeader.read()`.** An item with a negative length moved the reader

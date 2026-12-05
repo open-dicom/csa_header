@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import struct
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from csa_header.ascii import CsaAsciiHeader
 from csa_header.exceptions import CsaReadError
-from csa_header.messages import INVALID_CHECK_BIT, NEGATIVE_ITEM_LENGTH, READ_OVERREACH, TOO_MANY_ITEMS
+from csa_header.messages import (
+    INVALID_CHECK_BIT,
+    INVALID_ITEM_VALUE,
+    NEGATIVE_ITEM_LENGTH,
+    NON_TEXT_PROTOCOL,
+    READ_OVERREACH,
+    TAG_READ_ERROR,
+    TOO_MANY_ITEMS,
+    TRUNCATED_HEADER,
+)
 from csa_header.unpacker import Unpacker
 from csa_header.utils import VR_TO_TYPE, decode_latin1, strip_to_null
 
@@ -258,7 +268,11 @@ class CsaHeader:
                 if item_len == 0:
                     n_values = i_item
                     continue
-                item = converter(item_str)
+                try:
+                    item = converter(item_str)
+                except ValueError as error:
+                    message = INVALID_ITEM_VALUE.format(value=item_str, vr=vr)
+                    raise CsaReadError(message) from error
             else:
                 item = item_str
             items.append(item)
@@ -289,10 +303,47 @@ class CsaHeader:
         # CSA1-specific length modifier
         if i_tag == 1:
             self._first_tag_n_items = n_items
-        tag["value"] = self.parse_items(unpacker, n_items, vr, vm)
+        try:
+            tag["value"] = self.parse_items(unpacker, n_items, vr, vm)
+        except CsaReadError as error:
+            message = TAG_READ_ERROR.format(name=name, i_tag=i_tag, error=error)
+            raise CsaReadError(message) from error
         if name in self.ASCII_HEADER_TAGS:
-            tag["value"] = CsaAsciiHeader(tag["value"]).parse()
+            tag["value"] = self._parse_ascii_value(tag["value"], name, i_tag)
         return tag
+
+    @staticmethod
+    def _parse_ascii_value(value: Any, name: str, i_tag: int) -> Any:
+        """
+        Parse the ASCCONV protocol held by an ASCII header tag.
+
+        Parameters
+        ----------
+        value : Any
+            The tag's value, as returned by :meth:`parse_items`
+        name : str
+            The tag's name
+        i_tag : int
+            Index of the tag
+
+        Returns
+        -------
+        dict or None
+            The parsed protocol, or None if the tag has no value
+
+        Raises
+        ------
+        CsaReadError
+            The tag holds more than one value
+        AscconvParseError
+            The protocol text is not valid ASCCONV
+        """
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            message = NON_TEXT_PROTOCOL.format(name=name, i_tag=i_tag, n_values=len(value))
+            raise CsaReadError(message)
+        return CsaAsciiHeader(value).parse()
 
     def read(self) -> dict[str, dict[str, Any]]:
         """
@@ -319,13 +370,28 @@ class CsaHeader:
 
             >>> for idx, (name, tag) in enumerate(parsed.items(), 1):
             ...     print(f"Tag {idx}: {name}")
+
+        Raises
+        ------
+        CsaReadError
+            The header is truncated or malformed. Its ASCCONV protocol raises
+            :class:`~csa_header.ascii.ascconv.AscconvParseError`, a subclass.
         """
         unpacker = Unpacker(self.raw, endian=self.ENDIAN)
         self.skip_prefix(unpacker)
-        n_tags, _ = unpacker.unpack(self.PREFIX_FORMAT)
+        try:
+            n_tags, _ = unpacker.unpack(self.PREFIX_FORMAT)
+        except struct.error as error:
+            message = TRUNCATED_HEADER.format(i_tag=0, header_size=self.header_size)
+            raise CsaReadError(message) from error
         result: dict[str, dict[str, Any]] = {}
         for i_tag in range(n_tags):
-            tag = self.parse_tag(unpacker, i_tag)
+            try:
+                tag = self.parse_tag(unpacker, i_tag)
+            except struct.error as error:
+                # The header ended in the middle of this tag's fields or items.
+                message = TRUNCATED_HEADER.format(i_tag=i_tag, header_size=self.header_size)
+                raise CsaReadError(message) from error
             name = tag.pop("name")
             result[name] = tag
         return result

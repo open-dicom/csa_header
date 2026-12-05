@@ -46,6 +46,7 @@ from collections.abc import Callable, Sequence
 from typing import cast
 
 from csa_header.ascii import messages
+from csa_header.exceptions import CsaReadError
 
 #: ASCCONV text block regular expression pattern.
 ASCCONV_PATTERN = r"### ASCCONV BEGIN((?:\s*[^=\s]+=[^=\s]+)*) ###\n(.*?)\n### ASCCONV END ###"
@@ -72,9 +73,12 @@ NUMERIC_VALUE_TYPES = (int, float)
 MAX_ASCCONV_INDEX_GAP = 1024
 
 
-class AscconvParseError(Exception):
+class AscconvParseError(CsaReadError):
     """
     Error parsing ascconv file.
+
+    A subclass of :class:`~csa_header.exceptions.CsaReadError`, so one
+    ``except CsaReadError`` catches every parsing error.
     """
 
 
@@ -119,8 +123,7 @@ def assign_to_atoms(assign_ast: ast.Assign, default_class: type = int) -> Sequen
             target = target.value
             prev_target_type = dict
         elif isinstance(target, ast.Subscript):
-            # Python 3.9+: slice is always ast.Constant for constant indices
-            index: int = target.slice.value  # type: ignore[attr-defined]
+            index = _get_index(target.slice)
             atoms.append((target, prev_target_type, index))
             target = target.value
             prev_target_type = list
@@ -128,6 +131,23 @@ def assign_to_atoms(assign_ast: ast.Assign, default_class: type = int) -> Sequen
             message = messages.UNEXPECTED_LHS.format(target=target)
             raise AscconvParseError(message)
     return atoms[::-1]
+
+
+def _get_index(index_node: ast.expr) -> int:
+    """
+    Return the list index of one ASCCONV subscript, such as the 2 in ``sA[2]``.
+
+    Raises
+    ------
+    AscconvParseError
+        The index is not a non-negative integer literal
+    """
+    # bool is a subclass of int, so compare the exact type.
+    if not isinstance(index_node, ast.Constant) or type(index_node.value) is not int:
+        message = messages.UNEXPECTED_INDEX.format(index=ast.unparse(index_node))
+        raise AscconvParseError(message)
+    index: int = index_node.value
+    return index
 
 
 def _create_obj_in(maker: Callable, name: str, root: dict) -> dict | list:
@@ -268,7 +288,7 @@ def parse_ascconv_text(content: str, delimiter: str = '"') -> dict:
 
     Raises
     ------
-    AsconvParseError
+    AscconvParseError
         A line of the ASCCONV section could not be parsed
     """
     # Normalize string start / end markers to something Python understands
@@ -276,7 +296,11 @@ def parse_ascconv_text(content: str, delimiter: str = '"') -> dict:
     # Invalid digit identifiers to list
     content = TERMINAL_DIGIT_RE.sub(r"\1[\2]\3", content)
     # Use Python's own parser to parse modified ASCCONV assignments
-    tree = ast.parse(content)
+    try:
+        tree = ast.parse(content)
+    except SyntaxError as error:
+        message = messages.INVALID_SYNTAX.format(line_number=error.lineno, line=(error.text or "").strip())
+        raise AscconvParseError(message) from error
 
     prot_dict: dict = {}
     for stmt in tree.body:
@@ -309,8 +333,8 @@ def parse_ascconv(ascconv_str: str, delimiter: str = '"') -> tuple[dict, dict[st
 
     Raises
     ------
-    AsconvParseError
-        A line of the ASCCONV section could not be parsed
+    AscconvParseError
+        No ASCCONV section was found, or a line of it could not be parsed
     """
     match = ASCCONV_RE.search(ascconv_str)
     if match is None:

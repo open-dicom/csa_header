@@ -709,7 +709,7 @@ class CsaHeaderErrorHandlingTestCase(TestCase):
     def test_read_with_empty_header_raises_error(self):
         """Test that reading empty header raises appropriate error."""
         csa = CsaHeader(b"")
-        with self.assertRaises((CsaReadError, struct.error)):
+        with self.assertRaises(CsaReadError):
             csa.read()
 
     def test_read_with_truncated_header(self):
@@ -718,7 +718,7 @@ class CsaHeaderErrorHandlingTestCase(TestCase):
         raw = b"SV10\x01\x00\x00\x00"  # Only 8 bytes
         csa = CsaHeader(raw)
 
-        with self.assertRaises((CsaReadError, struct.error)):
+        with self.assertRaises(CsaReadError):
             csa.read()
 
     def test_read_with_invalid_n_tags(self):
@@ -727,7 +727,7 @@ class CsaHeaderErrorHandlingTestCase(TestCase):
         raw = b"SV10\x04\x03\x02\x01" + struct.pack("<2I", 10000, 0) + b"\x00" * 100
         csa = CsaHeader(raw)
 
-        with self.assertRaises((CsaReadError, struct.error)):
+        with self.assertRaises(CsaReadError):
             csa.read()
 
     def test_malformed_tag_name(self):

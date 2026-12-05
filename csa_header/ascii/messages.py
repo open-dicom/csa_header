@@ -11,3 +11,5 @@ INDEX_GAP_TOO_LARGE: str = (
     "Index {index} is {gap} entries past the end of its list (at most {max_gap} allowed). "
     "This indicates a corrupted or crafted ASCCONV protocol."
 )
+INVALID_SYNTAX: str = "Line {line_number} of the ASCCONV protocol is not valid ASCCONV: {line!r}"
+UNEXPECTED_INDEX: str = "Unexpected list index {index!r}; ASCCONV list indices are non-negative integers."
