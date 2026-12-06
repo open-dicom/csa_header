@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   header that crashed the Python 3.10 interpreter now raises `AscconvParseError`, as on every other version.
 - A malformed number no longer prints a `SyntaxWarning` on Python 3.12 and later, and a NUL byte in a protocol is
   reported with its line number instead of "Line None".
+- A string in a protocol that holds a number and an equals sign, such as `1.5 = `, is returned as it is. 2.3.1 silently
+  rewrote it as `1[5] = `.
 
 ## [2.3.1] - 2026-12-06
 
