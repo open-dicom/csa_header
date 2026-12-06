@@ -1,5 +1,6 @@
 """Tests for the examples module."""
 
+import hashlib
 import sys
 from pathlib import Path
 from unittest import mock
@@ -48,7 +49,7 @@ class TestExamplesModule:
         assert "doi" in info
         assert info["name"] == "mprage_example_anon.dcm"
         assert info["doi"] == "10.5281/zenodo.17482132"
-        assert "sha256:" in info["checksum"]
+        assert info["checksum"] == EXAMPLE_SHA256
         assert info["url"] == "https://zenodo.org/api/records/17482132/files/mprage_example_anon.dcm/content"
 
     def test_get_example_info_specific_file(self):
@@ -169,44 +170,24 @@ class TestPoochIntegration:
         assert fetcher.urls == {EXAMPLE_FILENAME: EXAMPLE_URL}
 
     def test_fetch_example_dicom_with_preexisting_cache(self, tmp_path):
-        """Test fetch when file already exists in cache (no download needed)."""
-        import hashlib
+        """Test that a cached file with the registered checksum is returned without a download."""
+        from csa_header import examples
 
-        import pooch
+        cached_content = b"a cached example file"
+        cached_checksum = f"sha256:{hashlib.sha256(cached_content).hexdigest()}"
+        cached_file = tmp_path / EXAMPLE_FILENAME
+        cached_file.write_bytes(cached_content)
 
-        from csa_header.examples import fetch_example_dicom
+        with (
+            mock.patch("pooch.os_cache", return_value=tmp_path),
+            mock.patch.dict(examples.REGISTRY, {EXAMPLE_FILENAME: cached_checksum}),
+            mock.patch("pooch.core.stream_download") as download,
+        ):
+            result = examples.fetch_example_dicom()
 
-        # Create a valid fake DICOM file with the correct hash
-        cache_dir = tmp_path / "csa_header"
-        cache_dir.mkdir()
-        fake_dicom = cache_dir / "mprage_example_anon.dcm"
-
-        # Create file content that matches the expected hash
-        # We'll use the actual cached file if it exists, or create a small fake one
-        real_cache = Path(pooch.os_cache("csa_header")) / "mprage_example_anon.dcm"
-        if real_cache.exists():
-            # Use the real cached file
-            fake_dicom.write_bytes(real_cache.read_bytes())
-        else:
-            # Create a fake file - pooch will validate the hash and re-download if wrong
-            # So we create the file but expect the test to handle that
-            fake_dicom.write_bytes(b"fake dicom" * 1000)
-
-        # Mock os_cache to point to our tmp directory
-        with mock.patch("pooch.os_cache", return_value=str(cache_dir)):
-            # If the file exists with correct hash, this won't download
-            # If hash is wrong, it will try to download (and we'll catch that)
-            try:
-                result = fetch_example_dicom()
-                # If we got here, file was in cache with correct hash
-                assert Path(result).exists()
-            except Exception as e:
-                # Hash mismatch would cause redownload attempt
-                # This is expected if we used fake data
-                if "hash" in str(e).lower() or "download" in str(e).lower():
-                    pytest.skip(f"Fake file hash mismatch (expected): {e}")
-                else:
-                    raise
+        download.assert_not_called()
+        assert Path(result) == cached_file
+        assert cached_file.read_bytes() == cached_content
 
 
 class TestPoochNotAvailable:

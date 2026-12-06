@@ -48,3 +48,36 @@ def test_crlf_counts_as_one_line_in_errors():
     text = "### ASCCONV BEGIN ###\r\nlA\t = \t1\r\nlB\t = \tnot_a_value\r\n### ASCCONV END ###\r\n"
     with pytest.raises(AscconvParseError, match=r"^Line 2 "):
         parse_ascconv(text, CSA_DELIMITER)
+
+
+def test_first_of_two_sections_is_returned():
+    """A text with two sections gives the first one, and nothing of the second."""
+    text = (
+        "### ASCCONV BEGIN object=first ###\nlA\t = \t1\n### ASCCONV END ###\n"
+        "### ASCCONV BEGIN object=second ###\nlB\t = \t2\n### ASCCONV END ###\n"
+    )
+    assert parse_ascconv(text, CSA_DELIMITER) == ({"lA": 1}, {"object": "first"})
+
+
+def test_section_ends_at_the_first_end_marker_after_its_begin_line():
+    """Text between the first END marker and a later one is not part of the section."""
+    text = "### ASCCONV BEGIN ###\nlA\t = \t1\n### ASCCONV END ###\nlB\t = \t2\n### ASCCONV END ###\n"
+    assert parse_ascconv(text, CSA_DELIMITER) == ({"lA": 1}, {})
+
+
+def test_end_marker_before_the_begin_line_is_ignored():
+    """An END marker before the BEGIN line does not end the section."""
+    text = "\n### ASCCONV END ###\n### ASCCONV BEGIN ###\nlA\t = \t1\n### ASCCONV END ###\n"
+    assert parse_ascconv(text, CSA_DELIMITER) == ({"lA": 1}, {})
+
+
+def test_malformed_begin_line_is_skipped():
+    """A BEGIN marker whose line is malformed does not hide the section after it."""
+    text = "### ASCCONV BEGIN without an end\n### ASCCONV BEGIN ###\nlA\t = \t1\n### ASCCONV END ###\n"
+    assert parse_ascconv(text, CSA_DELIMITER) == ({"lA": 1}, {})
+
+
+def test_default_delimiter_is_a_single_quote():
+    """Without a delimiter, strings are quoted with one double quote, and may span lines."""
+    text = '### ASCCONV BEGIN ###\ntA\t = \t"x\ny"\n### ASCCONV END ###\n'
+    assert parse_ascconv(text) == ({"tA": "x\ny"}, {})

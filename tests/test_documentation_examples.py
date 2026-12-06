@@ -188,19 +188,13 @@ class TestAPIUsageExample(TestCase):
         dicom_path = fetch_example_dicom_or_skip()
         dcm = pydicom.dcmread(dicom_path)
 
-        # Test CSA Series Header (0x29, 0x1020)
-        if (0x29, 0x1020) in dcm:
-            raw_series = dcm[(0x29, 0x1020)].value
-            series_csa = CsaHeader(raw_series).read()
-            self.assertIsInstance(series_csa, dict)
-            self.assertGreater(len(series_csa), 0)
+        # CSA Series Header
+        series_csa = CsaHeader(dcm[(0x29, 0x1020)].value).read()
+        self.assertIn("MrPhoenixProtocol", series_csa)
 
-        # Test CSA Image Header (0x29, 0x1010) if present
-        if (0x29, 0x1010) in dcm:
-            raw_image = dcm[(0x29, 0x1010)].value
-            image_csa = CsaHeader(raw_image).read()
-            self.assertIsInstance(image_csa, dict)
-            self.assertGreater(len(image_csa), 0)
+        # CSA Image Header
+        image_csa = CsaHeader(dcm[(0x29, 0x1010)].value).read()
+        self.assertIn("EchoLinePosition", image_csa)
 
 
 class TestExampleDataIntegration(TestCase):
