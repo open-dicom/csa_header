@@ -304,6 +304,7 @@ ADVANCED_USAGE_SECTIONS = [
     "Diffusion MRI (DWI) Parameters",
     "Functional MRI (fMRI) Parameters",
     "Handling Malformed Headers",
+    "Reading a Header Without Parsing Its Protocol",
 ]
 
 

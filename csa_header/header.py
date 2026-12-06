@@ -289,7 +289,30 @@ class CsaHeader:
         if items:
             return items if len(items) > 1 else items.pop()
 
-    def parse_tag(self, unpacker: Unpacker, i_tag: int) -> dict[str, Any]:
+    def parse_tag(self, unpacker: Unpacker, i_tag: int, *, parse_protocol: bool = True) -> dict[str, Any]:
+        """
+        Parse the tag at the reader's position.
+
+        Parameters
+        ----------
+        unpacker : Unpacker
+            Stream-like header reader, positioned at the start of the tag
+        i_tag : int
+            Index of the tag
+        parse_protocol : bool, default=True
+            Whether to parse the value of an ASCII header tag, as in
+            :meth:`read`
+
+        Returns
+        -------
+        dict[str, Any]
+            The tag's name, VR, VM and value
+
+        Raises
+        ------
+        CsaReadError
+            The tag's check bit or value is invalid, or its protocol is
+        """
         # 4th element (SyngoDT) seems to be a numeric representation of the
         # datatype, which is already provided as the VR.
         name_raw, vm, vr_raw, _, n_items, check_bit = unpacker.unpack(self.TAG_FORMAT_STRING)
@@ -312,7 +335,7 @@ class CsaHeader:
         except CsaReadError as error:
             message = TAG_READ_ERROR.format(name=name, i_tag=i_tag, error=error)
             raise CsaReadError(message) from error
-        if name in self.ASCII_HEADER_TAGS:
+        if parse_protocol and name in self.ASCII_HEADER_TAGS:
             tag["value"] = self._parse_ascii_value(tag["value"], name, i_tag)
         return tag
 
@@ -352,9 +375,18 @@ class CsaHeader:
             raise CsaReadError(message)
         return CsaAsciiHeader(value).parse()
 
-    def read(self) -> dict[str, CsaTag]:
+    def read(self, *, parse_protocol: bool = True) -> dict[str, CsaTag]:
         """
         Parse the CSA header and return tag information as a dictionary.
+
+        Parameters
+        ----------
+        parse_protocol : bool, default=True
+            Whether to parse the ASCCONV protocol that a series header holds
+            in its ``MrPhoenixProtocol`` tag. If False, the tag's value is the
+            protocol's text, so a protocol that cannot be parsed does not
+            keep the other tags from being read. Pass the text to
+            :class:`~csa_header.ascii.CsaAsciiHeader` to parse it.
 
         Returns
         -------
@@ -392,7 +424,7 @@ class CsaHeader:
         unpacker = Unpacker(self.raw, endian=self.ENDIAN)
         self.skip_prefix(unpacker)
         try:
-            return self._read_tags(unpacker)
+            return self._read_tags(unpacker, parse_protocol=parse_protocol)
         except CsaReadError as error:
             if self.is_type_2:
                 raise
@@ -402,7 +434,7 @@ class CsaHeader:
             # Keep the subclass, such as AscconvParseError, so code that catches it still does
             raise type(error)(message) from error
 
-    def _read_tags(self, unpacker: Unpacker) -> dict[str, CsaTag]:
+    def _read_tags(self, unpacker: Unpacker, *, parse_protocol: bool) -> dict[str, CsaTag]:
         """
         Read the number of tags, then each tag, from just after the prefix.
 
@@ -410,6 +442,8 @@ class CsaHeader:
         ----------
         unpacker : Unpacker
             Stream-like header reader, positioned after the type 2 prefix
+        parse_protocol : bool
+            Whether to parse the ASCCONV protocol, as in :meth:`read`
 
         Returns
         -------
@@ -430,7 +464,7 @@ class CsaHeader:
         result: dict[str, CsaTag] = {}
         for i_tag in range(n_tags):
             try:
-                tag = self.parse_tag(unpacker, i_tag)
+                tag = self.parse_tag(unpacker, i_tag, parse_protocol=parse_protocol)
             except struct.error as error:
                 # The header ended in the middle of this tag's fields or items.
                 message = TRUNCATED_HEADER.format(i_tag=i_tag, header_size=self.header_size)

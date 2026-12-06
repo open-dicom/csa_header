@@ -67,6 +67,7 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
   - [Diffusion MRI (DWI) Parameters](#diffusion-mri-dwi-parameters)
   - [Functional MRI (fMRI) Parameters](#functional-mri-fmri-parameters)
   - [Handling Malformed Headers](#handling-malformed-headers)
+  - [Reading a Header Without Parsing Its Protocol](#reading-a-header-without-parsing-its-protocol)
 - [Integration with NiBabel](#integration-with-nibabel)
 - [Examples](#examples)
 - [Tests](#tests)
@@ -284,6 +285,23 @@ None
 ```
 
 `CsaReadError` is also a `ValueError`, so existing `except ValueError` handlers catch it too.
+
+### Reading a Header Without Parsing Its Protocol
+
+A series header's `read()` fails as a whole when its ASCCONV protocol cannot be parsed. To keep the other tags, leave
+the protocol as text with `parse_protocol=False`, then parse it on its own:
+
+```python
+>>> from csa_header import CsaAsciiHeader, CsaHeader, CsaReadError
+>>> series_header = CsaHeader.from_dicom(dcm, 'series').read(parse_protocol=False)
+>>> protocol_text = series_header['MrPhoenixProtocol']['value']
+>>> try:
+...     protocol = CsaAsciiHeader(protocol_text).parsed
+... except CsaReadError:
+...     protocol = None  # The other tags are still in series_header
+>>> print(f"{len(series_header)} tags, protocol parsed: {protocol is not None}")
+79 tags, protocol parsed: True
+```
 
 ## Integration with NiBabel
 
