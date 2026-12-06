@@ -58,8 +58,9 @@ ASCCONV_END_MARKER = "\n### ASCCONV END ###"
 #: that each follow whitespace and hold one ``name=value`` pair. Because each
 #: attribute needs whitespace before it, a line splits into attributes one way
 #: only, so matching takes linear time. The markers hold no regular expression
-#: metacharacters, so they are used as they are.
-ASCCONV_BEGIN_LINE_PATTERN = ASCCONV_BEGIN_MARKER + r"((?:\s+[^=\s]+=[^=\s]+)*) ###\n"
+#: metacharacters, so they are used as they are. The line may end in CRLF, as in
+#: protocols exported on Windows; :func:`_split_lines` handles CRLF after it.
+ASCCONV_BEGIN_LINE_PATTERN = ASCCONV_BEGIN_MARKER + r"((?:\s+[^=\s]+=[^=\s]+)*) ###\r?\n"
 
 #: Regular expression to match an ASCCONV BEGIN line where it starts.
 ASCCONV_BEGIN_LINE_RE = re.compile(ASCCONV_BEGIN_LINE_PATTERN)
