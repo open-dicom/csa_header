@@ -35,6 +35,11 @@ TYPE_1_NOT_SUPPORTED: str = (
     "CSA type 1 headers are not supported."
 )
 
+NON_BYTES_HEADER: str = (
+    "The {csa_type} CSA header element holds a value of type {type_name}, but a CSA header is bytes.\n"
+    "This indicates a corrupted or crafted file."
+)
+
 INVALID_ITEM_VALUE: str = "Item value {value!r} is not a valid {vr} value."
 
 TAG_READ_ERROR: str = "Could not read CSA tag {name!r} (#{i_tag}): {error}"

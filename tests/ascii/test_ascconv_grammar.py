@@ -239,6 +239,21 @@ def test_too_long_decimal_integer_raises_ascconv_parse_error():
         parse_csa_text("lA\t = \t" + "9" * TOO_MANY_DECIMAL_DIGITS)
 
 
+def test_longest_accepted_hexadecimal_integer_can_be_printed():
+    """A hexadecimal integer of 64 digits still parses, to a number Python can write as text."""
+    parsed = parse_csa_text("ulA\t = \t0x" + "f" * 64)
+    assert parsed == {"ulA": 16**64 - 1}
+    assert str(16**64 - 1) in repr(parsed)
+
+
+def test_too_long_hexadecimal_integer_raises_ascconv_parse_error():
+    """A longer hexadecimal integer is refused: from 3,572 digits on, printing the result raised ValueError."""
+    for n_digits in (65, 3_572):
+        for sign in ("", "-"):
+            with pytest.raises(AscconvParseError, match=r"Line 1 .*too many digits"):
+                parse_csa_text(f"lA\t = \t{sign}0x" + "f" * n_digits)
+
+
 def test_too_long_decimal_index_raises_ascconv_parse_error():
     """A list index too long for Python to convert raises AscconvParseError, not ValueError."""
     with pytest.raises(AscconvParseError, match=r"^Line 1 "):

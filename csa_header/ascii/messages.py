@@ -13,7 +13,7 @@ KEYWORD_AS_NAME: str = "a name in the path is a Python keyword"
 UNEXPECTED_VALUE: str = "expected a number or a string after '='"
 UNCLOSED_STRING: str = "a string is not closed"
 TEXT_AFTER_VALUE: str = "unexpected text after the value"
-TOO_MANY_DIGITS: str = "a number has too many digits to convert"
+TOO_MANY_DIGITS: str = "a number has too many digits"
 
 NUL_BYTE: str = (
     "Line {line_number} of the ASCCONV protocol holds a NUL byte. "
@@ -37,4 +37,13 @@ PATH_TOO_DEEP: str = (
 PADDING_BUDGET_EXCEEDED: str = (
     "Line {line_number} of the ASCCONV protocol takes the protocol's list padding past {max_entries} entries in "
     "all. This indicates a corrupted or crafted ASCCONV protocol."
+)
+
+UNDECODABLE_PROTOCOL_SEQUENCE: str = (
+    "The MR protocol sequence of the XA Enhanced DICOM could not be decoded ({error}). "
+    "This indicates a corrupted or crafted file."
+)
+NON_TEXT_PROTOCOL: str = (
+    "The MR protocol element of the XA Enhanced DICOM holds a value of type {type_name}, but a protocol is text. "
+    "This indicates a corrupted or crafted file."
 )

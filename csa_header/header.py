@@ -11,6 +11,7 @@ from csa_header.messages import (
     INVALID_CHECK_BIT,
     INVALID_ITEM_VALUE,
     NEGATIVE_ITEM_LENGTH,
+    NON_BYTES_HEADER,
     NON_TEXT_PROTOCOL,
     NUMERIC_PROTOCOL,
     READ_OVERREACH,
@@ -541,6 +542,11 @@ class CsaHeader:
         bytes or None
             Raw CSA header bytes, or None if the dataset has no CSA block or
             the block has no header of the requested type
+
+        Raises
+        ------
+        CsaReadError
+            The header's element does not hold bytes
         """
         try:
             csa_block = dcm_data.private_block(cls.CSA_PRIVATE_GROUP, cls.CSA_PRIVATE_CREATOR)
@@ -555,8 +561,13 @@ class CsaHeader:
         value = csa_block[element_offset].value
         if value is None:
             return None
+        # Other types must not reach bytes(): it turns the integer 100 into 100 NUL
+        # bytes, which read as a header without tags.
+        if not isinstance(value, bytes):
+            message = NON_BYTES_HEADER.format(csa_type=csa_type, type_name=type(value).__name__)
+            raise CsaReadError(message)
 
-        return bytes(value)
+        return value
 
     @classmethod
     def from_dicom(
@@ -599,6 +610,8 @@ class CsaHeader:
         ------
         ValueError
             If ``csa_type`` is not 'image' or 'series'
+        CsaReadError
+            If the header's element does not hold bytes, as in a corrupted file
 
         Examples
         --------

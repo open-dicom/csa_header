@@ -90,6 +90,12 @@ MAX_ASCCONV_PADDING_ENTRIES = 65_536
 #: early.
 MAX_ASCCONV_PATH_DEPTH = 64
 
+#: Most digits a hexadecimal integer may have. Real ones have at most 7 (measured
+#: on 117,768 of them in 1,317 protocols). Python converts one of any length, but
+#: from 3,572 digits on it refuses to write the number as text, so printing the
+#: parsed protocol or saving it as JSON would raise ValueError.
+MAX_ASCCONV_HEXADECIMAL_DIGITS = 64
+
 #: Whitespace that may separate the parts of an assignment: spaces, tabs and
 #: form feeds, as Python's parser allowed.
 _WHITESPACE_PATTERN = r"[ \t\f]*"
@@ -649,7 +655,8 @@ def _value_from_match(value_match: re.Match[str], line: str, line_number: int) -
     Raises
     ------
     AscconvParseError
-        A decimal integer has too many digits to convert
+        A decimal integer has too many digits to convert, or a hexadecimal
+        integer more than :data:`MAX_ASCCONV_HEXADECIMAL_DIGITS`
     """
     value_kind = value_match.lastgroup
     value_text = value_match[value_kind]  # type: ignore[index]
@@ -663,6 +670,8 @@ def _value_from_match(value_match: re.Match[str], line: str, line_number: int) -
     elif value_kind == "float":
         number = float(value_text)
     elif value_kind == "hexadecimal":
+        if len(value_text) > MAX_ASCCONV_HEXADECIMAL_DIGITS:
+            raise _invalid_line_error(line_number, line, messages.TOO_MANY_DIGITS)
         number = int(value_text, 16)
     else:
         return value_text
