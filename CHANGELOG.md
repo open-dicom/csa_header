@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- When a header that does not start with `SV10` fails to read, the `CsaReadError` now says that CSA type 1 headers
+  are not supported. Such headers are still read as before, and the error keeps its class.
+
 ## [2.3.1] - 2026-12-06
 
 ### Security

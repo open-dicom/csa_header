@@ -29,6 +29,12 @@ TRUNCATED_HEADER: str = (
     "This indicates a truncated or corrupted CSA header."
 )
 
+TYPE_1_NOT_SUPPORTED: str = (
+    "{error}\n"
+    "The header does not start with 'SV10', so it may be a CSA type 1 header. "
+    "CSA type 1 headers are not supported."
+)
+
 INVALID_ITEM_VALUE: str = "Item value {value!r} is not a valid {vr} value."
 
 TAG_READ_ERROR: str = "Could not read CSA tag {name!r} (#{i_tag}): {error}"

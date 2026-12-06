@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 from unittest import TestCase
 
+from csa_header.ascii.ascconv import AscconvParseError
 from csa_header.exceptions import CsaReadError
 from csa_header.header import CsaHeader
 from csa_header.unpacker import Unpacker
@@ -17,6 +18,12 @@ from tests.fixtures import (
 TEST_DWI_HEADER_SIZE: int = 12964
 TEST_E11_HEADER_SIZE: int = 93320
 TEST_RSFMRI_HEADER_SIZE: int = 180076
+
+#: Check bit of each tag and item in the type 1 headers built by these tests.
+TYPE_1_CHECK_BIT: int = 77
+
+#: What a failed read of a header without "SV10" must tell the user.
+TYPE_1_NOT_SUPPORTED_TEXT: str = "CSA type 1 headers are not supported"
 
 
 class CsaHeaderInitTestCase(TestCase):
@@ -702,6 +709,82 @@ class CsaHeaderType1SpecificTestCase(TestCase):
         tag = csa.parse_tag(unpacker, i_tag=1)
         # The first item is cut short, so the tag's single value is ""
         self.assertEqual(tag["value"], "")
+
+
+def build_csa1_tag(name: bytes, vr: bytes, value: bytes | None) -> bytes:
+    """
+    Build one tag of a CSA type 1 header, with no items or with one.
+
+    Type 1 stores an item's length as x0 minus the n_items of the header's tag
+    #1. Every header built from these tags gives tag #1 one item, so x0 is the
+    length plus one.
+    """
+    n_items = 0 if value is None else 1
+    tag_fields = name.ljust(64, b"\x00") + struct.pack("<i", 1) + vr.ljust(4, b"\x00")
+    tag = tag_fields + struct.pack("<3i", 0, n_items, TYPE_1_CHECK_BIT)
+    if value is None:
+        return tag
+    item_len = len(value)
+    padding = b"\x00" * (-item_len % CsaHeader.BYTE_ALIGNMENT)
+    item_prefix = struct.pack("<4i", item_len + 1, item_len, TYPE_1_CHECK_BIT, item_len)
+    return tag + item_prefix + value + padding
+
+
+def build_csa1_header(*tags: bytes) -> bytes:
+    """Join tags into a CSA type 1 header, which has no "SV10" prefix."""
+    return struct.pack("<2I", len(tags), 0) + b"".join(tags)
+
+
+class CsaHeaderType1ReadErrorTestCase(TestCase):
+    """Tests that a failed read of a header without "SV10" says type 1 is not supported."""
+
+    def test_failed_type1_read_says_type1_is_not_supported(self):
+        """Test that a well-formed type 1 header that fails to read names type 1."""
+        # Tag #0's item is skipped without its value, so tag #1 is read 4 bytes early
+        raw = build_csa1_header(
+            build_csa1_tag(b"EchoLinePosition", b"IS", b"64"),
+            build_csa1_tag(b"EchoColumnPosition", b"IS", b"64"),
+        )
+
+        with self.assertRaises(CsaReadError) as context:
+            CsaHeader(raw).read()
+
+        error_message = str(context.exception)
+        self.assertIn("invalid check bit", error_message)
+        self.assertIn(TYPE_1_NOT_SUPPORTED_TEXT, error_message)
+
+    def test_failed_type1_protocol_read_stays_an_ascconv_parse_error(self):
+        """Test that a type 1 protocol error keeps its class when the hint is added."""
+        raw = build_csa1_header(
+            build_csa1_tag(b"EchoLinePosition", b"IS", None),
+            build_csa1_tag(b"MrPhoenixProtocol", b"ST", b"not a protocol"),
+        )
+
+        with self.assertRaises(AscconvParseError) as context:
+            CsaHeader(raw).read()
+
+        self.assertIn(TYPE_1_NOT_SUPPORTED_TEXT, str(context.exception))
+
+    def test_failed_type2_read_does_not_mention_type1(self):
+        """Test that a header that starts with "SV10" fails without the type 1 hint."""
+        raw = b"SV10\x04\x03\x02\x01" + struct.pack("<2I", 1, 0) + b"\x00" * 100
+
+        with self.assertRaises(CsaReadError) as context:
+            CsaHeader(raw).read()
+
+        self.assertNotIn("type 1", str(context.exception))
+
+    def test_readable_type1_header_is_still_read(self):
+        """Test that a type 1 header that parses is read, not refused up front."""
+        raw = build_csa1_header(
+            build_csa1_tag(b"EchoLinePosition", b"IS", None),
+            build_csa1_tag(b"EchoColumnPosition", b"IS", b"64"),
+        )
+
+        result = CsaHeader(raw).read()
+
+        self.assertIsNone(result["EchoLinePosition"]["value"])
+        self.assertEqual(result["EchoColumnPosition"]["value"], 64)
 
 
 class CsaHeaderErrorHandlingTestCase(TestCase):
