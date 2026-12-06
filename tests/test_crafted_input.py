@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+import subprocess
 import sys
 import time
 
@@ -205,15 +206,10 @@ AMBIGUOUS_BEGIN_RUNS = 8
 #: before 2.3.1, and the time quadrupled when the count doubled.
 REPEATED_BEGIN_MARKERS = 8_000
 
-#: Nesting depth of the deeply nested inputs. Python 3.11 to 3.13 refuse to
-#: parse it as Python source with RecursionError or MemoryError.
+#: Nesting depth of the deeply nested inputs. Before 2.3.1, Python 3.11 to
+#: 3.13 refused to parse it as Python source with RecursionError or
+#: MemoryError.
 DEEP_NESTING_LEVELS = 20_000
-
-#: Why the deep-nesting tests skip on Python 3.10.
-DEEP_NESTING_SKIP_REASON = (
-    "Python 3.10 parses deep nesting on the C stack, which may overflow on Windows at this depth; "
-    "the path depth limit tests cover 3.10"
-)
 
 #: Lists the protocol padding budget allows, when each line pads its own list
 #: by the most one line may.
@@ -302,7 +298,6 @@ def test_numeric_protocol_tag_raises_csa_read_error():
         CsaHeader(raw).read()
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason=DEEP_NESTING_SKIP_REASON)
 def test_deeply_nested_path_raises_ascconv_parse_error():
     """A path too deep for Python's parser raises AscconvParseError (it raised RecursionError)."""
     line = "s" + ".a" * DEEP_NESTING_LEVELS + "\t = \t1"
@@ -310,12 +305,53 @@ def test_deeply_nested_path_raises_ascconv_parse_error():
         CsaHeader(build_protocol_header(wrap_in_ascconv_section(line))).read()
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason=DEEP_NESTING_SKIP_REASON)
 def test_deeply_nested_value_raises_ascconv_parse_error():
     """A value too deep for Python's parser raises AscconvParseError (it raised MemoryError)."""
     line = "lA\t = \t" + "-" * DEEP_NESTING_LEVELS + "1"
     with pytest.raises(AscconvParseError):
         CsaHeader(build_protocol_header(wrap_in_ascconv_section(line))).read()
+
+
+#: Steps of the path that crashed the Python 3.10 interpreter with a
+#: segmentation fault inside Python's own parser, before 2.4.0.
+INTERPRETER_CRASH_PATH_STEPS = 131_593
+
+#: Longest the child process reading the crash input may take, in seconds.
+CRASH_CHILD_TIMEOUT_SECONDS = 60
+
+#: What the child process prints when the crash input raises AscconvParseError.
+CRASH_CHILD_REFUSED_OUTPUT = "AscconvParseError"
+
+#: Script the child process runs: it parses the crash input and reports the
+#: AscconvParseError it expects.
+CRASH_CHILD_SCRIPT = f"""
+from csa_header.ascii.ascconv import AscconvParseError, parse_ascconv
+
+line = "s" + ".a" * {INTERPRETER_CRASH_PATH_STEPS} + " = 1"
+protocol = "### ASCCONV BEGIN ###\\n" + line + "\\n### ASCCONV END ###"
+try:
+    parse_ascconv(protocol, '""')
+except AscconvParseError:
+    print("{CRASH_CHILD_REFUSED_OUTPUT}")
+"""
+
+
+def test_path_that_crashed_python_310_raises_ascconv_parse_error():
+    """
+    The path that crashed Python 3.10 raises AscconvParseError on every Python.
+
+    It runs in a child process, so that a regression crashes the child and
+    fails this test instead of crashing the test run.
+    """
+    completed = subprocess.run(  # noqa: S603 (runs this Python on a fixed script)
+        [sys.executable, "-c", CRASH_CHILD_SCRIPT],
+        capture_output=True,
+        text=True,
+        timeout=CRASH_CHILD_TIMEOUT_SECONDS,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr[-2000:]
+    assert completed.stdout.strip() == CRASH_CHILD_REFUSED_OUTPUT
 
 
 def test_path_at_depth_limit_parses():
