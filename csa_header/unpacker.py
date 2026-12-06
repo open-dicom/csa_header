@@ -18,7 +18,7 @@ class Unpacker:
     """
     Class to unpack values from buffer object.
 
-    The buffer object is usually a string. Caches compiled :mod:`struct`
+    The buffer object is usually a bytes object. Caches compiled :mod:`struct`
     format strings so that repeated unpacking with the same format
     string should be faster than using ``struct.unpack`` directly.
 

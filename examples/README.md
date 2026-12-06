@@ -40,8 +40,9 @@ python basic_usage_example.py
 pip install csa_header[examples]
 ```
 
-**Example output:**
+**Example output (shortened):**
 ```
+======================================================================
 BASIC CSA HEADER PARSING EXAMPLE
 ======================================================================
 
@@ -49,11 +50,16 @@ Available example files:
   - mprage_example_anon.dcm
 
 Downloading example DICOM (cached after first download)...
-✓ Example file cached at: /home/user/.cache/pooch/...
-
-Parsing CSA headers...
+✓ Example file cached at: /home/user/.cache/csa_header/mprage_example_anon.dcm
+...
 Parsed 101 tags from image header
+...
 Parsed 79 tags from series header
+...
+Selected acquisition parameters:
+  AcquisitionMatrixText (VM=1): 224*224
+  RealDwellTime (VM=1): 12400
+...
 ```
 
 ### NiBabel Integration (`nibabel_integration.py`)
@@ -78,26 +84,34 @@ python nibabel_integration.py path/to/siemens_dicom.dcm
 pip install csa_header nibabel pydicom
 ```
 
-**Example output:**
+**Example output** for the example DICOM (shortened):
 ```
-Analyzing: /path/to/scan.dcm
+Analyzing: /home/user/.cache/csa_header/mprage_example_anon.dcm
+
 ======================================================================
 Manufacturer: SIEMENS
 Model: Prisma
-Sequence: ep2d_diff
+Sequence: MPRAGE_EnchancedContrast
 
 ======================================================================
 CSA Header Information:
 ======================================================================
-Series header contains 85 tags
-Image header contains 42 tags
-
+Image header contains 101 tags
+Series header contains 79 tags
+...
 ======================================================================
 Acquisition Parameters:
 ======================================================================
-b_value: 1000
-gradient_direction: [0.707, 0.707, 0.0]
-slice_times: [0.0, 0.5, 1.0, 1.5, ...] (length: 64)
+...
+phase_encoding_positive: 1
+slice_position: [-106.14937656, -165.42824882, -54.18710204]
+
+======================================================================
+NiBabel Image Information:
+======================================================================
+Shape: (224, 224)
+Data type: uint16
+...
 ```
 
 ## Use Cases
@@ -143,23 +157,24 @@ te = protocol['alTE'][0]
 
 ### With NiBabel
 
+`nib.load()` cannot open a DICOM file, so read the image through NiBabel's DICOM wrapper:
+
 ```python
-import nibabel as nib
+from nibabel.nicom import dicomwrappers
 from csa_header import CsaHeader
 import pydicom
 
 # Load DICOM
 dcm = pydicom.dcmread('scan.dcm')
-nib_img = nib.load('scan.dcm')
+dicom_wrapper = dicomwrappers.wrapper_from_data(dcm)
 
-# Extract CSA header
-if (0x0029, 0x1010) in dcm:
-    csa = CsaHeader(dcm[0x0029, 0x1010].value)
-    csa_info = csa.read()
+# Extract the image CSA header
+csa_header = CsaHeader.from_dicom(dcm, 'image')
+csa_info = csa_header.read() if csa_header else {}
 
 # Use both standard DICOM and CSA info
-print(f"Shape: {nib_img.shape}")
-print(f"Slice times from CSA: {csa_info.get('MosaicRefAcqTimes')}")
+print(f"Shape: {dicom_wrapper.image_shape}")
+print(f"Slice times from CSA: {csa_info.get('MosaicRefAcqTimes', {}).get('value')}")
 ```
 
 ### With dcm2niix
@@ -193,21 +208,23 @@ for dcm_file in dicom_dir.glob('*.dcm'):
 
 ## Common CSA Header Tags
 
-### Series Header Tags (0x0029, 0x1010)
+### Image Header Tags (0x0029, 0x1010)
 
-- `MrPhoenixProtocol`: Complete scanner protocol (ASCCONV format)
 - `MosaicRefAcqTimes`: Slice acquisition times (ms)
 - `NumberOfImagesInMosaic`: Number of slices in mosaic image
 - `PhaseEncodingDirectionPositive`: Phase encoding direction
-- `SliceArray`: Slice positioning information
-
-### Image Header Tags (0x0029, 0x1020)
-
 - `B_value`: Diffusion b-value (s/mm²)
 - `DiffusionGradientDirection`: Gradient direction vector
 - `SlicePosition_PCS`: Slice position in patient coordinate system
 - `ImaAbsTablePosition`: Absolute table position
 - `ImaRelTablePosition`: Relative table position
+
+### Series Header Tags (0x0029, 0x1020)
+
+- `MrPhoenixProtocol`: Complete scanner protocol (ASCCONV format), including the slice positions (`sSliceArray`)
+- `TransmitterCalibration`: Transmitter reference amplitude (V)
+- `CoilString`: Receive coils used
+- `PATModeText`: Parallel imaging mode and factor, such as `p2`
 
 ## Tips and Best Practices
 
@@ -217,14 +234,14 @@ for dcm_file in dicom_dir.glob('*.dcm'):
        raise ValueError("Not a Siemens file")
    ```
 
-2. **Handle missing tags gracefully**: Not all Siemens files have all CSA tags
+2. **Handle missing tags gracefully**: Not all Siemens files have all CSA tags, and a tag can be present with no value
    ```python
-   b_value = csa_info.get('B_value', None)
+   b_value = csa_info.get('B_value', {}).get('value')
    if b_value is None:
        print("No b-value found (not a DWI scan)")
    ```
 
-3. **Check CSA header type**: CSA headers come in Type 1 and Type 2 formats
+3. **Check CSA header type**: CSA headers come in type 1 and type 2 formats. csa_header reads type 2 only
    ```python
    csa = CsaHeader(data)
    print(f"CSA Type: {csa.csa_type}")
@@ -239,7 +256,7 @@ for dcm_file in dicom_dir.glob('*.dcm'):
 
 5. **Validate extracted values**: CSA headers can contain unexpected data
    ```python
-   slice_times = csa_info.get('MosaicRefAcqTimes', [])
+   slice_times = csa_info.get('MosaicRefAcqTimes', {}).get('value') or []
    if not isinstance(slice_times, list):
        slice_times = [slice_times]
    ```

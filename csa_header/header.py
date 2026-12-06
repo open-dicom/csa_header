@@ -161,8 +161,9 @@ class CsaHeader:
         tuple[int, bool]
             Item length and whether to break parsing (invalid length)
         """
-        # For CSA Type 1, _first_tag_n_items is set when parsing the first tag
-        # It should never be None at this point, but we check for type safety
+        # For CSA Type 1, _first_tag_n_items is the item count of tag 1, the second
+        # tag, as in nibabel. It is still None while tag 0 is parsed, so tag 0's
+        # items are not read.
         if self._first_tag_n_items is None:
             return 0, True  # Invalid state, break parsing
 
