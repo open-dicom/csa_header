@@ -124,7 +124,7 @@ Fixes #456
 
 ## Testing
 
-**All contributions must include appropriate tests.** Codecov measures coverage at about 97%.
+**All contributions must include appropriate tests.** Coverage is at 100%, and CI fails if it drops.
 
 ### Running Tests
 

@@ -46,6 +46,15 @@ class CsaAsciiHeaderTestCase(TestCase):
         self.assertEqual(result, expected)
 
 
+class CsaAsciiHeaderNonAsciiTestCase(TestCase):
+    """Tests for protocol text outside ASCII."""
+
+    def test_protocol_bytes_are_decoded_as_latin1(self):
+        """Test that a protocol given as bytes is decoded as latin-1, as tag values are."""
+        protocol = '### ASCCONV BEGIN ###\ntProtocolName\t = \t""Sch\xe4del""\n### ASCCONV END ###\n'
+        self.assertEqual(CsaAsciiHeader(protocol.encode("latin-1")).parsed, {"tProtocolName": "Sch\xe4del"})
+
+
 class CsaAsciiHeaderVE11CTestCase(CsaAsciiHeaderTestCase):
     CSA_FILE: Path = E11_CSA_SERIES_HEADER_INFO
     slice_array_size = 3

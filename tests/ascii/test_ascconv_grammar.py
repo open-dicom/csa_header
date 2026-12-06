@@ -7,6 +7,7 @@ import warnings
 
 import pytest
 
+from csa_header.ascii import ascconv
 from csa_header.ascii.ascconv import (
     MAX_ASCCONV_INDEX_GAP,
     MAX_ASCCONV_PADDING_ENTRIES,
@@ -59,6 +60,9 @@ ACCEPTED_LINES = {
     "float without a fraction": ("dA\t = \t1.", {"dA": 1.0}),
     "float without a whole part": ("dA\t = \t.5", {"dA": 0.5}),
     "integer with an exponent": ("dA\t = \t1e5", {"dA": 100000.0}),
+    "integer with a signed exponent": ("dA\t = \t1e+5", {"dA": 100000.0}),
+    "float with a signed exponent": ("dA\t = \t2.5e+006", {"dA": 2500000.0}),
+    "upper-case exponent": ("dA\t = \t1E5", {"dA": 100000.0}),
     "string": ('tA\t = \t""ep2d_bold""', {"tA": "ep2d_bold"}),
     "empty string": ('tA\t = \t""""', {"tA": ""}),
     "string holding a quote": ('tA\t = \t""a"b""', {"tA": 'a"b'}),
@@ -84,6 +88,14 @@ def test_accepted_line_parses(line: str, expected: dict):
     assert repr(parsed) == repr(expected)
 
 
+@pytest.mark.parametrize(("line", "expected"), ACCEPTED_LINES.values(), ids=ACCEPTED_LINES.keys())
+def test_fallback_parses_accepted_line_alike(line: str, expected: dict, monkeypatch: pytest.MonkeyPatch):
+    """The line-by-line fallback alone gives what the whole-line expression gives."""
+    never_matching_re = re.compile(r"(?!)")
+    monkeypatch.setattr(ascconv, "_compile_assignment_line_re", lambda _delimiter: never_matching_re)
+    assert repr(parse_csa_text(line)) == repr(expected)
+
+
 def test_blank_and_comment_lines_are_skipped():
     """Blank lines, whitespace-only lines and comment lines, indented or not, add nothing."""
     text = "\n   \n# A comment\n\t# An indented comment\nlA\t = \t1\n\n"
@@ -97,10 +109,30 @@ def test_carriage_returns_break_lines(line_break: str):
     assert parse_csa_text(text) == {"lA": 1, "lB": 2}
 
 
+@pytest.mark.parametrize("line_break", ["\r\n", "\r"], ids=["CRLF", "CR"])
+def test_carriage_returns_count_as_one_line_break(line_break: str):
+    """CRLF is one line break, not two: in a string it becomes one LF, and an error after it names the right line."""
+    text = f'tA\t = \t""first{line_break}second""{line_break}'
+    assert parse_csa_text(text) == {"tA": "first\nsecond"}
+    with pytest.raises(AscconvParseError, match=r"^Line 3 "):
+        parse_csa_text(text + "lB\t = \tnot_a_value")
+
+
 def test_string_may_span_lines():
     """A delimited string may hold line breaks; the line after it is parsed as usual."""
     text = 'tA\t = \t""first\nsecond""\nlB\t = \t1'
     assert parse_csa_text(text) == {"tA": "first\nsecond", "lB": 1}
+
+
+def test_string_spanning_three_lines_keeps_them_all():
+    """A string that spans more than two lines keeps the lines between its first and its last."""
+    assert parse_csa_text('tA\t = \t""first\nsecond\nthird""') == {"tA": "first\nsecond\nthird"}
+
+
+def test_text_after_a_string_spanning_lines_is_refused():
+    """Text after the close of a string that spans lines is refused, and the error names the line that holds it."""
+    with pytest.raises(AscconvParseError, match=r"^Line 2 .*unexpected text after the value"):
+        parse_csa_text('tA\t = \t""first\nsecond"" lB\t = \t1')
 
 
 def test_line_numbers_count_the_lines_of_a_string():
@@ -157,10 +189,12 @@ STILL_REFUSED_LINES = {
     "two minus signs": "lA\t = \t--1",
     "complex number": "lA\t = \t1j",
     "leading zeros": "lA\t = \t007",
+    "leading zeros in an index": "sA[007]\t = \t1",
     "name as the value": "lA\t = \tlB",
     "None as the value": "lA\t = \tNone",
     "indented assignment": "  lA\t = \t1",
     "keyword as a name": "if\t = \t1",
+    "keyword before the last step": "if.lA\t = \t1",
     "two values": "lA\t = \t1 2",
     "unterminated string": 'tA\t = \t""x',
     "unterminated single-quote string": 'tA\t = \t"x',
@@ -189,12 +223,13 @@ LINE_PROBLEMS = {
     "sA.if\t = \t1": "Python keyword",
     "lA\t = \tlB": "expected a number or a string",
     'tA\t = \t""x': "string is not closed",
+    'tA\t = \t"x': "string is not closed",
     "lA\t = \t1;": "unexpected text after the value",
     "lA\t = \t" + "9" * TOO_MANY_DECIMAL_DIGITS: "too many digits",
 }
 
 
-@pytest.mark.parametrize(("line", "problem"), LINE_PROBLEMS.items(), ids=LINE_PROBLEMS.values())
+@pytest.mark.parametrize(("line", "problem"), LINE_PROBLEMS.items())
 def test_error_message_names_the_problem(line: str, problem: str):
     """Each kind of malformed line raises an error that says what is wrong with it."""
     with pytest.raises(AscconvParseError, match=problem):
@@ -260,10 +295,11 @@ def test_too_long_decimal_index_raises_ascconv_parse_error():
         parse_csa_text("sA[" + "9" * TOO_MANY_DECIMAL_DIGITS + "]\t = \t1")
 
 
-def test_empty_delimiter_raises_ascconv_parse_error():
-    """An empty string delimiter can't delimit anything."""
+@pytest.mark.parametrize("delimiter", ["", '"\n', "\r"], ids=["empty", "holds LF", "is CR"])
+def test_invalid_delimiter_raises_ascconv_parse_error(delimiter: str):
+    """A delimiter that is empty or holds a line break can't delimit anything."""
     with pytest.raises(AscconvParseError, match="delimiter"):
-        parse_ascconv_text("lA\t = \t1", "")
+        parse_ascconv_text("lA\t = \t1", delimiter)
 
 
 #: Values assigned twice to the same path, and the value each path keeps.
@@ -308,6 +344,9 @@ CONFLICTING_ASSIGNMENTS = {
     "struct over a list": ("sA[0]\t = \t1\nsA.lB\t = \t2", "a struct", "a list"),
     "list over a struct": ("sA.lB\t = \t1\nsA[0]\t = \t2", "a list", "a struct"),
     "list over a value": ("sA\t = \t1\nsA[0]\t = \t2", "a list", "a value"),
+    "value over a list": ("alA[0]\t = \t1\nalA\t = \t2", "a value", "a list"),
+    "struct over a value, two steps up": ("sA\t = \t1\nsA.sB.lC\t = \t2", "a struct", "a value"),
+    "list over a struct, two steps up": ("sA.lB\t = \t1\nsA[0].lC\t = \t2", "a list", "a struct"),
     "value over a struct in a list": ("asA[0].lB\t = \t1\nasA[0]\t = \t2", "a value", "a struct"),
 }
 
@@ -324,6 +363,20 @@ def test_conflicting_use_of_a_path_raises_a_readable_error(text: str, used_as: s
     assert f"as {used_as}" in message
     assert f"made it {made}" in message
     assert not re.search(r"object at 0x|<class ", message)
+
+
+def test_limits_keep_their_values():
+    """The limits keep the values the changelog gives; the other tests check each limit's boundary, not its value."""
+    assert MAX_ASCCONV_INDEX_GAP == 1_024
+    assert MAX_ASCCONV_PADDING_ENTRIES == 65_536
+    assert MAX_ASCCONV_PATH_DEPTH == 64
+
+
+def test_list_indices_count_toward_the_path_depth():
+    """Each [index] is a step: 63 of them after the name reach the limit, and one more is refused."""
+    parse_csa_text("s" + "[0]" * 63 + "\t = \t1")
+    with pytest.raises(AscconvParseError, match="deep"):
+        parse_csa_text("s" + "[0]" * 64 + "\t = \t1")
 
 
 def test_index_gap_error_names_the_line():

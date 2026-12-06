@@ -116,6 +116,9 @@ Data type: uint16
 
 ## Use Cases
 
+The snippets below that import from `examples.nibabel_integration` run from the root of a clone of this repository: the
+`examples` directory is not part of the installed package.
+
 ### Diffusion MRI (DWI/DTI)
 
 Extract b-values, gradient directions, and diffusion scheme:
@@ -195,6 +198,7 @@ Process multiple DICOM series:
 
 ```python
 from pathlib import Path
+from pydicom.errors import InvalidDicomError
 from examples.nibabel_integration import extract_csa_from_dicom
 
 dicom_dir = Path('/path/to/dicom/series')
@@ -202,7 +206,7 @@ for dcm_file in dicom_dir.glob('*.dcm'):
     try:
         csa_info = extract_csa_from_dicom(str(dcm_file))
         # Process CSA information
-    except ValueError as e:
+    except (InvalidDicomError, ValueError) as e:  # Not a DICOM file, not Siemens, or a corrupted CSA header
         print(f"Skipping {dcm_file}: {e}")
 ```
 

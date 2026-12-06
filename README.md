@@ -229,6 +229,10 @@ read protocol values from both:
 
 ## Advanced Usage
 
+The outputs below come from other scans than the Quickstart's example file: the protocol values from the series header
+of a resting-state fMRI scan, and the diffusion and slice timing values from the image header of a diffusion scan stored
+as mosaics. The Quickstart's file is an MPRAGE scan, so its diffusion and slice timing tags are empty (`None`).
+
 ### Extracting ASCCONV Protocol
 
 CSA headers often contain the complete scanner protocol in ASCCONV format under the `MrPhoenixProtocol` tag. This is automatically parsed into a nested dictionary:
@@ -369,7 +373,7 @@ if csa_header:
 - **Quality Assurance**: Extract technical parameters for QA pipelines
 - **BIDS Conversion**: Generate complete metadata for BIDS-compliant datasets
 
-See [examples/nibabel_integration.py](examples/nibabel_integration.py) for complete integration examples.
+See [examples/nibabel_integration.py](https://github.com/open-dicom/csa_header/blob/main/examples/nibabel_integration.py) for complete integration examples.
 
 ## Related Projects
 
@@ -392,19 +396,19 @@ Our DICOM integration is powered by the excellent [PyDICOM](https://github.com/p
 
 ## Examples
 
-The [examples/](examples/) directory contains comprehensive usage examples:
+The [examples/](https://github.com/open-dicom/csa_header/tree/main/examples) directory contains comprehensive usage examples:
 
-- **[basic_usage_example.py](examples/basic_usage_example.py)**: Beginner-friendly introduction using example data
+- **[basic_usage_example.py](https://github.com/open-dicom/csa_header/blob/main/examples/basic_usage_example.py)**: Beginner-friendly introduction using example data
   - Automatic download of example DICOM files
   - Basic CSA header parsing
   - Accessing specific CSA tags
   - Perfect for first-time users!
 
-- **[nibabel_integration.py](examples/nibabel_integration.py)**: Complete workflow combining csa_header with NiBabel
+- **[nibabel_integration.py](https://github.com/open-dicom/csa_header/blob/main/examples/nibabel_integration.py)**: Complete workflow combining csa_header with NiBabel
   - Extract DWI parameters (b-values, gradients)
   - Extract fMRI parameters (slice timing, TR/TE)
   - Parse ASCCONV protocol parameters
-  - Functions to reuse for batch processing (see [examples/README.md](examples/README.md#batch-processing))
+  - Functions to reuse for batch processing (see [examples/README.md](https://github.com/open-dicom/csa_header/blob/main/examples/README.md#batch-processing))
 
 Run examples:
 ```bash
@@ -444,7 +448,7 @@ Contributions are welcome! This project is community-maintained and aims to be a
 ### How to Contribute
 
 1. **Report Issues**: Found a bug or have a feature request? [Open an issue](https://github.com/open-dicom/csa_header/issues/new/choose)
-2. **Submit Pull Requests**: See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed guidelines
+2. **Submit Pull Requests**: See [CONTRIBUTING.md](https://github.com/open-dicom/csa_header/blob/main/CONTRIBUTING.md) for detailed guidelines
 3. **Improve Documentation**: Help make the docs better
 4. **Share Examples**: Contribute integration examples or use cases
 
@@ -468,7 +472,7 @@ hatch run lint:all
 hatch run pre-commit install
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for complete development guidelines including:
+See [CONTRIBUTING.md](https://github.com/open-dicom/csa_header/blob/main/CONTRIBUTING.md) for complete development guidelines including:
 - Code style requirements
 - Testing and coverage requirements
 - Commit message conventions
@@ -497,7 +501,7 @@ Baratz, Z., & Brett, M. (2026). csa_header: Parse CSA header information from Si
 
 This DOI covers all versions and always resolves to the latest release. To cite the specific version you used, find its own DOI on the [Zenodo record](https://doi.org/10.5281/zenodo.17474447).
 
-Alternatively, you can use the [CITATION.cff](CITATION.cff) file in this repository, which is automatically recognized by GitHub and can be imported into reference managers.
+Alternatively, you can use the [CITATION.cff](https://github.com/open-dicom/csa_header/blob/main/CITATION.cff) file in this repository, which is automatically recognized by GitHub and can be imported into reference managers.
 
 ## License
 
