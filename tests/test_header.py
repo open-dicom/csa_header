@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 from unittest import TestCase
 
+from csa_header.ascii import CsaAsciiHeader
 from csa_header.ascii.ascconv import AscconvParseError
 from csa_header.exceptions import CsaReadError
 from csa_header.header import CsaHeader
@@ -654,6 +655,54 @@ class CsaHeaderAscconvTestCase(TestCase):
         self.assertIn("sProtConsistencyInfo", ascconv)
         self.assertIsInstance(ascconv["sProtConsistencyInfo"], dict)
         self.assertIn("tSystemType", ascconv["sProtConsistencyInfo"])
+
+
+class CsaHeaderUnparsedProtocolTestCase(TestCase):
+    """Tests for read(parse_protocol=False), which leaves the ASCCONV protocol as text."""
+
+    #: Name of the tag that holds the protocol.
+    PROTOCOL_TAG = "MrPhoenixProtocol"
+
+    #: First assignment of the E11 protocol, and the same line with its "=" broken. Both have
+    #: the same length, so the header stays valid around it.
+    VALID_PROTOCOL_LINE = b"ulVersion\t = \t"
+    BROKEN_PROTOCOL_LINE = b"ulVersion\t : \t"
+
+    def setUp(self):
+        """Load a series header, and a copy with one broken protocol line."""
+        self.raw = E11_CSA_SERIES_HEADER_INFO.read_bytes()
+        self.assertIn(self.VALID_PROTOCOL_LINE, self.raw)
+        self.raw_with_broken_protocol = self.raw.replace(self.VALID_PROTOCOL_LINE, self.BROKEN_PROTOCOL_LINE, 1)
+
+    def test_broken_protocol_fails_the_default_read(self):
+        """Test that one broken protocol line still fails read() as it is called by default."""
+        with self.assertRaises(AscconvParseError):
+            CsaHeader(self.raw_with_broken_protocol).read()
+
+    def test_broken_protocol_leaves_the_other_tags_readable(self):
+        """Test that parse_protocol=False returns every other tag, and the protocol's text."""
+        tags = CsaHeader(self.raw_with_broken_protocol).read(parse_protocol=False)
+        protocol_text = tags.pop(self.PROTOCOL_TAG)["value"]
+        self.assertIsInstance(protocol_text, str)
+        self.assertIn(self.BROKEN_PROTOCOL_LINE.decode(), protocol_text)
+
+        expected_tags = CsaHeader(self.raw).read()
+        del expected_tags[self.PROTOCOL_TAG]
+        self.assertEqual(len(tags), 78)
+        self.assertEqual(tags, expected_tags)
+
+    def test_text_parses_to_the_default_result(self):
+        """Test that parsing the returned text gives what read() returns by default."""
+        default_tags = CsaHeader(self.raw).read()
+        tags = CsaHeader(self.raw).read(parse_protocol=False)
+        tags[self.PROTOCOL_TAG]["value"] = CsaAsciiHeader(tags[self.PROTOCOL_TAG]["value"]).parsed
+        self.assertEqual(tags, default_tags)
+
+    def test_broken_tags_still_fail(self):
+        """Test that parse_protocol=False does not hide damage outside the protocol."""
+        truncated = self.raw[: len(self.raw) // 2]
+        with self.assertRaises(CsaReadError):
+            CsaHeader(truncated).read(parse_protocol=False)
 
 
 class CsaHeaderType1SpecificTestCase(TestCase):

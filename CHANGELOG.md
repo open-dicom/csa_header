@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`CsaHeader.read(parse_protocol=False)`** leaves the `MrPhoenixProtocol` tag's value as text. One protocol line that
+  cannot be parsed makes `read()` fail for the whole series header; with this argument the other tags are returned. What
+  `read()` returns by default is unchanged.
+
 ## [2.4.0] - 2026-12-06
 
 ### Changed
