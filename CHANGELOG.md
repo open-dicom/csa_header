@@ -20,11 +20,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parser overflows the stack before csa_header sees the result. Python 3.11 and later raise `AscconvParseError`
   instead, so read untrusted files on Python 3.11 or later.
 
+### Changed
+- An ASCCONV BEGIN line must put whitespace before each of its `name=value` attributes, as every real protocol does
+  (`### ASCCONV BEGIN object=… version=… ###`). `ASCCONV_PATTERN` and `ASCCONV_RE` changed to match.
+- Protocol error messages name the line and the kind of expression, such as "unexpected list index (str literal)",
+  instead of printing the expression. A list index too far past the end of its list is no longer quoted.
+
 ### Fixed
-- **More malformed protocols raise `AscconvParseError`, as 2.2.0 promised.** A BEGIN-line attribute such as `a=bb=c`
-  raised `ValueError`. A path or value nested thousands of levels deep raised `RecursionError` or `MemoryError` on
-  Python 3.11 and later, and a NUL byte in the protocol raised `ValueError` on Python 3.10. An assignment path may now be
-  at most 64 steps deep (`MAX_ASCCONV_PATH_DEPTH`) on every Python version. Real protocols use at most 8.
+- **More malformed protocols raise `AscconvParseError`, as 2.2.0 promised.**
+  - A BEGIN-line attribute such as `a=bb=c` raised `ValueError`.
+  - A path or value nested thousands of levels deep raised `RecursionError` or `MemoryError`, and a NUL byte in the
+    protocol raised `ValueError` on Python 3.10.
+  - A list index nested a few hundred levels deep raised `RecursionError`, and an integer of more than 4,300 digits
+    raised `ValueError` while the error message was being built.
+  - An assignment path may now be at most 64 steps deep (`MAX_ASCCONV_PATH_DEPTH`) on every Python version. Real
+    protocols use at most 8.
 - A `MrPhoenixProtocol` tag that holds a number instead of text raises `CsaReadError` instead of `TypeError`.
 
 ## [2.3.0] - 2026-12-05

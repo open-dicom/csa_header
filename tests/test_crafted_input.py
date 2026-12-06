@@ -368,3 +368,31 @@ def test_padding_past_protocol_budget_raises():
     """The padding budget covers the whole protocol, though each list alone is within the per-line limit."""
     with pytest.raises(AscconvParseError, match="padding"):
         parse_ascconv_text(build_padded_lists_protocol(LISTS_AT_PADDING_BUDGET + 1))
+
+
+#: Hex digits of the crafted huge integers. Hex literals have no digit limit,
+#: but turning 3,600 hex digits (about 4,335 decimal digits) into text exceeds
+#: Python's 4,300-digit limit and raises ValueError.
+HUGE_HEX_DIGITS = 3_600
+
+#: Nesting depth of the crafted index expression: shallow enough for Python's
+#: parser, too deep for ast.unparse to print back as text.
+NESTED_EXPRESSION_LEVELS = 1_000
+
+#: ASCCONV lines whose error message could not be built, so read() raised
+#: RecursionError or ValueError instead. The last two failed on Python 3.14
+#: and later only, where an AST node prints its fields.
+LINES_THAT_BROKE_ERROR_MESSAGES = {
+    "deeply nested index": "sA[" + "-" * NESTED_EXPRESSION_LEVELS + "1]\t = \t1",
+    "huge negative index": "sA[-0x" + "f" * HUGE_HEX_DIGITS + "]\t = \t1",
+    "huge index": "sA[0x" + "f" * HUGE_HEX_DIGITS + "]\t = \t1",
+    "huge number as the path": "(0x" + "f" * HUGE_HEX_DIGITS + ").lA\t = \t1",
+    "huge number after a plus sign": "lA\t = \t+0x" + "f" * HUGE_HEX_DIGITS,
+}
+
+
+@pytest.mark.parametrize("line", LINES_THAT_BROKE_ERROR_MESSAGES.values(), ids=LINES_THAT_BROKE_ERROR_MESSAGES.keys())
+def test_error_message_of_crafted_line_is_built(line: str):
+    """A crafted line raises AscconvParseError, whose message never prints the crafted expression."""
+    with pytest.raises(AscconvParseError):
+        CsaHeader(build_protocol_header(wrap_in_ascconv_section(line))).read()

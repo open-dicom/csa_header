@@ -195,9 +195,32 @@ def assign_to_atoms(assign_ast: ast.Assign, default_class: type = int) -> Sequen
             target = target.value
             prev_target_type = list
         else:
-            message = messages.UNEXPECTED_LHS.format(target=target)
+            message = messages.UNEXPECTED_LHS.format(line_number=assign_ast.lineno, description=_describe_node(target))
             raise AscconvParseError(message)
     return atoms[::-1]
+
+
+def _describe_node(node: ast.expr) -> str:
+    """
+    Describe an expression of a malformed ASCCONV line by its kind alone.
+
+    Error messages never print the expression itself: a crafted one can be
+    nested too deeply for :func:`ast.unparse`, or hold an integer too long to
+    turn into text, and either would raise instead of the parse error.
+
+    Parameters
+    ----------
+    node : ast.expr
+        The unexpected expression
+
+    Returns
+    -------
+    str
+        Such as ``"str literal"`` or ``"UnaryOp expression"``
+    """
+    if isinstance(node, ast.Constant):
+        return f"{type(node.value).__name__} literal"
+    return f"{type(node).__name__} expression"
 
 
 def _get_index(index_node: ast.expr) -> int:
@@ -211,7 +234,9 @@ def _get_index(index_node: ast.expr) -> int:
     """
     # bool is a subclass of int, so compare the exact type.
     if not isinstance(index_node, ast.Constant) or type(index_node.value) is not int:
-        message = messages.UNEXPECTED_INDEX.format(index=ast.unparse(index_node))
+        message = messages.UNEXPECTED_INDEX.format(
+            line_number=index_node.lineno, description=_describe_node(index_node)
+        )
         raise AscconvParseError(message)
     index: int = index_node.value
     return index
@@ -258,7 +283,9 @@ def _create_subscript_in(maker: Callable, index: int, root: list, padding_budget
         return root[index]  # type: ignore[no-any-return]
     gap = index - curr_n
     if gap > MAX_ASCCONV_INDEX_GAP:
-        message = messages.INDEX_GAP_TOO_LARGE.format(index=index, gap=gap, max_gap=MAX_ASCCONV_INDEX_GAP)
+        # The message leaves out the index: a crafted one can be too long to
+        # turn into text.
+        message = messages.INDEX_GAP_TOO_LARGE.format(max_gap=MAX_ASCCONV_INDEX_GAP)
         raise AscconvParseError(message)
     padding_budget.spend(gap)
     obj = maker()
@@ -342,7 +369,7 @@ def _get_value(assign: ast.Assign) -> int | float | str:
         and isinstance(value.operand.value, NUMERIC_VALUE_TYPES)
     ):
         return -value.operand.value
-    message = messages.UNEXPECTED_RHS.format(value=value)
+    message = messages.UNEXPECTED_RHS.format(line_number=assign.lineno, description=_describe_node(value))
     raise AscconvParseError(message)
 
 
@@ -381,7 +408,8 @@ def parse_ascconv_text(content: str, delimiter: str = '"') -> dict:
         raise AscconvParseError(message) from error
     except (ValueError, RecursionError, MemoryError) as error:
         # Python's parser raises these, naming no line, for a NUL byte (on
-        # Python 3.10) and for nesting too deep for it (on 3.11 and later).
+        # Python 3.10) and for nesting too deep for it (which of RecursionError
+        # and MemoryError depends on the Python version and the nesting).
         error_name = type(error).__name__
         message = messages.UNPARSABLE_PROTOCOL.format(error_name=error_name, error=error)
         raise AscconvParseError(message) from error
