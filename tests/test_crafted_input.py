@@ -3,11 +3,21 @@
 from __future__ import annotations
 
 import struct
+import sys
+import time
 
 import pytest
 
 import csa_header
-from csa_header.ascii.ascconv import MAX_ASCCONV_INDEX_GAP, AscconvParseError, parse_ascconv, parse_ascconv_text
+from csa_header.ascii.ascconv import (
+    MAX_ASCCONV_INDEX_GAP,
+    MAX_ASCCONV_PADDING_ENTRIES,
+    MAX_ASCCONV_PATH_DEPTH,
+    AscconvParseError,
+    parse_ascconv,
+    parse_ascconv_text,
+)
+from csa_header.ascii.header import CsaAsciiHeader
 from csa_header.exceptions import CsaError, CsaReadError
 from csa_header.header import CsaHeader
 from tests.fixtures import DWI_CSA_IMAGE_HEADER_INFO
@@ -181,3 +191,208 @@ def test_exception_hierarchy():
     assert issubclass(AscconvParseError, CsaReadError)
     assert issubclass(CsaReadError, CsaError)
     assert issubclass(CsaReadError, ValueError)
+
+
+#: Longest a crafted protocol may take to be read or refused, in seconds.
+#: Before 2.3.1 each timed input below took about 5 seconds or more.
+MAX_CRAFTED_READ_SECONDS = 1.0
+
+#: Runs of the ambiguous BEGIN-line input. Each run multiplied the old section
+#: pattern's work by about 8: 8 runs took about 5 seconds, 14 never returned.
+AMBIGUOUS_BEGIN_RUNS = 8
+
+#: BEGIN markers in the input that has no END marker. 8,000 took 6.3 seconds
+#: before 2.3.1, and the time quadrupled when the count doubled.
+REPEATED_BEGIN_MARKERS = 8_000
+
+#: Nesting depth of the deeply nested inputs. Python 3.11 to 3.13 refuse to
+#: parse it as Python source with RecursionError or MemoryError.
+DEEP_NESTING_LEVELS = 20_000
+
+#: Why the deep-nesting tests skip on Python 3.10.
+DEEP_NESTING_SKIP_REASON = (
+    "Python 3.10 parses deep nesting on the C stack, which may overflow on Windows at this depth; "
+    "the path depth limit tests cover 3.10"
+)
+
+#: Lists the protocol padding budget allows, when each line pads its own list
+#: by the most one line may.
+LISTS_AT_PADDING_BUDGET = MAX_ASCCONV_PADDING_ENTRIES // MAX_ASCCONV_INDEX_GAP
+
+
+def wrap_in_ascconv_section(lines: str) -> str:
+    """
+    Wrap ASCCONV lines in the BEGIN and END lines of a protocol section.
+
+    Parameters
+    ----------
+    lines : str
+        ASCCONV assignment lines
+
+    Returns
+    -------
+    str
+        The protocol text
+    """
+    return f"### ASCCONV BEGIN ###\n{lines}\n### ASCCONV END ###"
+
+
+def build_protocol_header(protocol: str, vr: str = "UN") -> bytes:
+    """
+    Build a CSA type 2 header whose MrPhoenixProtocol tag holds `protocol`.
+
+    Parameters
+    ----------
+    protocol : str
+        Protocol text, null-terminated in the header
+    vr : str, optional
+        Value representation of the tag
+
+    Returns
+    -------
+    bytes
+        Raw CSA header
+    """
+    return build_csa2_header_with_value("MrPhoenixProtocol", vr, protocol.encode("latin-1") + b"\x00")
+
+
+def time_refused_read(raw: bytes) -> float:
+    """
+    Read `raw`, expecting AscconvParseError, and return how long that took.
+
+    Parameters
+    ----------
+    raw : bytes
+        Raw CSA header holding a malformed protocol
+
+    Returns
+    -------
+    float
+        Seconds the refused read took
+    """
+    started = time.perf_counter()
+    with pytest.raises(AscconvParseError):
+        CsaHeader(raw).read()
+    return time.perf_counter() - started
+
+
+def test_ambiguous_begin_line_is_refused_quickly():
+    """A BEGIN line the section pattern could split many ways is refused at once."""
+    protocol = "### ASCCONV BEGIN x" + "=bbbbbbbbbb" * AMBIGUOUS_BEGIN_RUNS + "!"
+    assert time_refused_read(build_protocol_header(protocol)) < MAX_CRAFTED_READ_SECONDS
+
+
+def test_begin_markers_without_end_are_refused_quickly():
+    """Many BEGIN markers and no END marker are refused in linear time."""
+    protocol = "### ASCCONV BEGIN ###\n" * REPEATED_BEGIN_MARKERS
+    assert time_refused_read(build_protocol_header(protocol)) < MAX_CRAFTED_READ_SECONDS
+
+
+def test_begin_attribute_with_two_equals_signs_raises_ascconv_parse_error():
+    """A BEGIN-line attribute must be one name=value pair (a=bb=c raised ValueError)."""
+    protocol = "### ASCCONV BEGIN a=bb=c ###\nlA\t = \t1\n### ASCCONV END ###"
+    with pytest.raises(AscconvParseError):
+        CsaHeader(build_protocol_header(protocol)).read()
+
+
+def test_numeric_protocol_tag_raises_csa_read_error():
+    """A protocol tag holding one number raises CsaReadError (it raised TypeError)."""
+    raw = build_csa2_header_with_value("MrPhoenixProtocol", "IS", b"5\x00")
+    with pytest.raises(CsaReadError, match="the number 5"):
+        CsaHeader(raw).read()
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason=DEEP_NESTING_SKIP_REASON)
+def test_deeply_nested_path_raises_ascconv_parse_error():
+    """A path too deep for Python's parser raises AscconvParseError (it raised RecursionError)."""
+    line = "s" + ".a" * DEEP_NESTING_LEVELS + "\t = \t1"
+    with pytest.raises(AscconvParseError):
+        CsaHeader(build_protocol_header(wrap_in_ascconv_section(line))).read()
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason=DEEP_NESTING_SKIP_REASON)
+def test_deeply_nested_value_raises_ascconv_parse_error():
+    """A value too deep for Python's parser raises AscconvParseError (it raised MemoryError)."""
+    line = "lA\t = \t" + "-" * DEEP_NESTING_LEVELS + "1"
+    with pytest.raises(AscconvParseError):
+        CsaHeader(build_protocol_header(wrap_in_ascconv_section(line))).read()
+
+
+def test_path_at_depth_limit_parses():
+    """A path exactly MAX_ASCCONV_PATH_DEPTH steps deep still parses."""
+    steps_after_name = MAX_ASCCONV_PATH_DEPTH - 1
+    parsed = parse_ascconv_text("s" + ".a" * steps_after_name + "\t = \t1")
+    node = parsed["s"]
+    for _ in range(steps_after_name):
+        node = node["a"]
+    assert node == 1
+
+
+def test_path_past_depth_limit_raises():
+    """A path one step deeper than MAX_ASCCONV_PATH_DEPTH is refused."""
+    with pytest.raises(AscconvParseError, match="deep"):
+        parse_ascconv_text("s" + ".a" * MAX_ASCCONV_PATH_DEPTH + "\t = \t1")
+
+
+def test_nul_byte_in_protocol_raises_ascconv_parse_error():
+    """A NUL byte in the protocol raises AscconvParseError (ValueError on Python 3.10)."""
+    protocol = wrap_in_ascconv_section("lA\t = \t1\x00")
+    with pytest.raises(AscconvParseError):
+        _ = CsaAsciiHeader(protocol).parsed
+
+
+def build_padded_lists_protocol(n_lists: int) -> str:
+    """
+    Build ASCCONV lines that each pad a list of their own as far as one line may.
+
+    Parameters
+    ----------
+    n_lists : int
+        Number of lines, and of lists
+
+    Returns
+    -------
+    str
+        The ASCCONV lines
+    """
+    return "\n".join(f"alList{i_list}[{MAX_ASCCONV_INDEX_GAP}]\t = \t1" for i_list in range(n_lists))
+
+
+def test_padding_up_to_protocol_budget_parses():
+    """Padding that uses exactly MAX_ASCCONV_PADDING_ENTRIES still parses."""
+    parsed = parse_ascconv_text(build_padded_lists_protocol(LISTS_AT_PADDING_BUDGET))
+    assert len(parsed) == LISTS_AT_PADDING_BUDGET
+
+
+def test_padding_past_protocol_budget_raises():
+    """The padding budget covers the whole protocol, though each list alone is within the per-line limit."""
+    with pytest.raises(AscconvParseError, match="padding"):
+        parse_ascconv_text(build_padded_lists_protocol(LISTS_AT_PADDING_BUDGET + 1))
+
+
+#: Hex digits of the crafted huge integers. Hex literals have no digit limit,
+#: but turning 3,600 hex digits (about 4,335 decimal digits) into text exceeds
+#: Python's 4,300-digit limit and raises ValueError.
+HUGE_HEX_DIGITS = 3_600
+
+#: Nesting depth of the crafted index expression: shallow enough for Python's
+#: parser, too deep for ast.unparse to print back as text.
+NESTED_EXPRESSION_LEVELS = 1_000
+
+#: ASCCONV lines whose error message could not be built, so read() raised
+#: RecursionError or ValueError instead. The last two failed on Python 3.14
+#: and later only, where an AST node prints its fields.
+LINES_THAT_BROKE_ERROR_MESSAGES = {
+    "deeply nested index": "sA[" + "-" * NESTED_EXPRESSION_LEVELS + "1]\t = \t1",
+    "huge negative index": "sA[-0x" + "f" * HUGE_HEX_DIGITS + "]\t = \t1",
+    "huge index": "sA[0x" + "f" * HUGE_HEX_DIGITS + "]\t = \t1",
+    "huge number as the path": "(0x" + "f" * HUGE_HEX_DIGITS + ").lA\t = \t1",
+    "huge number after a plus sign": "lA\t = \t+0x" + "f" * HUGE_HEX_DIGITS,
+}
+
+
+@pytest.mark.parametrize("line", LINES_THAT_BROKE_ERROR_MESSAGES.values(), ids=LINES_THAT_BROKE_ERROR_MESSAGES.keys())
+def test_error_message_of_crafted_line_is_built(line: str):
+    """A crafted line raises AscconvParseError, whose message never prints the crafted expression."""
+    with pytest.raises(AscconvParseError):
+        CsaHeader(build_protocol_header(wrap_in_ascconv_section(line))).read()

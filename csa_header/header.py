@@ -12,6 +12,7 @@ from csa_header.messages import (
     INVALID_ITEM_VALUE,
     NEGATIVE_ITEM_LENGTH,
     NON_TEXT_PROTOCOL,
+    NUMERIC_PROTOCOL,
     READ_OVERREACH,
     TAG_READ_ERROR,
     TOO_MANY_ITEMS,
@@ -335,14 +336,17 @@ class CsaHeader:
         Raises
         ------
         CsaReadError
-            The tag holds more than one value
+            The tag holds more than one value, or a number
         AscconvParseError
             The protocol text is not valid ASCCONV
         """
         if value is None:
             return None
-        if not isinstance(value, str):
+        if isinstance(value, list):
             message = NON_TEXT_PROTOCOL.format(name=name, i_tag=i_tag, n_values=len(value))
+            raise CsaReadError(message)
+        if not isinstance(value, str):
+            message = NUMERIC_PROTOCOL.format(name=name, i_tag=i_tag, value=value)
             raise CsaReadError(message)
         return CsaAsciiHeader(value).parse()
 
