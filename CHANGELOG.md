@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the ASCCONV protocol uses 'sA' as a value, but an earlier line made it a struct."
 - Removed `assign_to_atoms` and `obj_from_atoms`, undocumented helpers that took Python syntax-tree nodes, with
   `TERMINAL_DIGIT_PATTERN`, `TERMINAL_DIGIT_RE`, `LITERAL_VALUE_TYPES`, `NUMERIC_VALUE_TYPES` and `NoValue`.
+- When a header that does not start with `SV10` fails to read, the `CsaReadError` now says that CSA type 1 headers
+  are not supported. Such headers are still read as before, and the error keeps its class.
 
 ### Fixed
 - **The NiBabel examples.** The README, `examples/README.md` and `examples/nibabel_integration.py` loaded the DICOM

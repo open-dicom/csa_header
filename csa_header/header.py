@@ -17,6 +17,7 @@ from csa_header.messages import (
     TAG_READ_ERROR,
     TOO_MANY_ITEMS,
     TRUNCATED_HEADER,
+    TYPE_1_NOT_SUPPORTED,
 )
 from csa_header.tags import CsaTag
 from csa_header.unpacker import Unpacker
@@ -385,9 +386,42 @@ class CsaHeader:
         CsaReadError
             The header is truncated or malformed. Its ASCCONV protocol raises
             :class:`~csa_header.ascii.ascconv.AscconvParseError`, a subclass.
+            If the header does not start with ``SV10``, the message adds that
+            CSA type 1 headers are not supported.
         """
         unpacker = Unpacker(self.raw, endian=self.ENDIAN)
         self.skip_prefix(unpacker)
+        try:
+            return self._read_tags(unpacker)
+        except CsaReadError as error:
+            if self.is_type_2:
+                raise
+            # A header without "SV10" is read as type 1, which is not supported.
+            # Only a failed read says so: a type 1 header that parses is still read.
+            message = TYPE_1_NOT_SUPPORTED.format(error=error)
+            # Keep the subclass, such as AscconvParseError, so code that catches it still does
+            raise type(error)(message) from error
+
+    def _read_tags(self, unpacker: Unpacker) -> dict[str, CsaTag]:
+        """
+        Read the number of tags, then each tag, from just after the prefix.
+
+        Parameters
+        ----------
+        unpacker : Unpacker
+            Stream-like header reader, positioned after the type 2 prefix
+
+        Returns
+        -------
+        dict[str, CsaTag]
+            Dictionary mapping tag names to tag information, as :meth:`read`
+            returns it
+
+        Raises
+        ------
+        CsaReadError
+            The header is truncated or malformed
+        """
         try:
             n_tags, _ = unpacker.unpack(self.PREFIX_FORMAT)
         except struct.error as error:
