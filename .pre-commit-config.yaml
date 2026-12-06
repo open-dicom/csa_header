@@ -1,6 +1,10 @@
 default_language_version:
   python: python3
 
+# pre-commit.ci opens its hook-update PR once a quarter instead of every week.
+ci:
+  autoupdate_schedule: quarterly
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
