@@ -93,11 +93,12 @@ dependencies = ["coverage[toml]>=6.5", "pytest", "pooch>=1.6.0"]
 [tool.hatch.envs.test.scripts]
 cov = ["test-cov", "cov-report"]
 cov-ci = ["test-cov", "cov-xml"]
-cov-html = ["cov-report", "coverage html"]
+# Writes the report even when coverage is below fail_under: it shows which lines are missing.
+cov-html = ["- cov-report", "coverage html --fail-under=0"]
 cov-report = ["- coverage combine", "coverage report"]
 cov-show = ["test-cov", "cov-html", "xdg-open htmlcov/index.html"]
 cov-xml = ["cov-report", "coverage xml"]
-test = "pytest"
+test = "pytest {args}"
 test-cov = "coverage run"
 
 [tool.hatch.envs.lint]
@@ -196,6 +197,8 @@ source = ["csa_header"]
 
 [tool.coverage.report]
 exclude_lines = ["no cov", "if __name__ == .__main__.:", "if TYPE_CHECKING:"]
+fail_under = 100
+show_missing = true
 
 [tool.mypy]
 python_version = "3.10"
