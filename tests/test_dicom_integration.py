@@ -106,12 +106,6 @@ class FromDicomMissingDataTestCase(TestCase):
         dcm.private_block(CSA_GROUP, CSA_CREATOR).add_new(IMAGE_OFFSET, "OB", None)
         self.assertIsNone(CsaHeader.from_dicom(dcm, "image"))
 
-    def test_returns_none_without_private_creator(self):
-        """Test that an element at (0029,1010) with no private creator is not read as CSA."""
-        dcm = pydicom.Dataset()
-        dcm.add_new((CSA_GROUP, 0x1010), "OB", read_bytes(DWI_CSA_IMAGE_HEADER_INFO))
-        self.assertIsNone(CsaHeader.from_dicom(dcm, "image"))
-
     def test_returns_none_for_other_private_creator(self):
         """Test that (0029,1010) reserved by a different creator is not read as CSA."""
         dcm = pydicom.Dataset()
@@ -194,6 +188,36 @@ class FromDicomExtractionTestCase(TestCase):
 
         self.assertEqual(CsaHeader.from_dicom(dcm, "image").raw, image_bytes)
         self.assertEqual(CsaHeader.from_dicom(dcm, "series").raw, series_bytes)
+
+
+class FromDicomMissingCreatorTestCase(TestCase):
+    """Tests for CsaHeader.from_dicom() on a dataset whose private creator element, (0029,0010), is missing."""
+
+    def test_header_at_the_usual_tag_is_found(self):
+        """Test that each header is found at its usual tag when no element reserves the block."""
+        image_bytes = read_bytes(DWI_CSA_IMAGE_HEADER_INFO)
+        series_bytes = read_bytes(E11_CSA_SERIES_HEADER_INFO)
+        dcm = pydicom.Dataset()
+        dcm.add_new((CSA_GROUP, 0x1010), "OB", image_bytes)
+        dcm.add_new((CSA_GROUP, 0x1020), "UN", series_bytes)
+        self.assertEqual(CsaHeader.from_dicom(dcm, "image").raw, image_bytes)
+        self.assertEqual(CsaHeader.from_dicom(dcm, "series").raw, series_bytes)
+
+    def test_header_is_found_when_another_block_is_reserved(self):
+        """Test that a creator of another block, here (0029,0011), does not hide the header."""
+        series_bytes = read_bytes(E11_CSA_SERIES_HEADER_INFO)
+        dcm = pydicom.Dataset()
+        dcm.add_new((CSA_GROUP, 0x0011), "LO", MEDCOM_CREATOR)
+        dcm.add_new((CSA_GROUP, 0x1020), "OB", series_bytes)
+        self.assertEqual(CsaHeader.from_dicom(dcm, "series").raw, series_bytes)
+
+    def test_other_values_at_the_usual_tag_are_not_read(self):
+        """Test that without a creator, only bytes that start with SV10 count as a CSA header."""
+        for vr, value in (("OB", b"\x00" * 100), ("OB", b""), ("OB", None), ("LO", "SV10"), ("UL", 100)):
+            with self.subTest(vr=vr, value=value):
+                dcm = pydicom.Dataset()
+                dcm.add_new((CSA_GROUP, 0x1020), vr, value)
+                self.assertIsNone(CsaHeader.from_dicom(dcm, "series"))
 
 
 class FromDicomReadEquivalenceTestCase(TestCase):

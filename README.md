@@ -130,7 +130,7 @@ The quickest way to get started is using the built-in example data:
 79
 ```
 
-**New in version 2.1.0**: `from_dicom()` finds the CSA header through its private creator, so you don't need its DICOM tag number.
+**New in version 2.1.0**: `from_dicom()` finds the CSA header through its private creator, so you don't need its DICOM tag number. If a file has lost its private creator element, `from_dicom()` looks at the usual tag instead, and accepts what it finds there if it starts with `SV10`.
 
 The example file is an anonymized Siemens MPRAGE scan hosted on Zenodo: [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17482132.svg)](https://doi.org/10.5281/zenodo.17482132)
 
