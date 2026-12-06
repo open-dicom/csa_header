@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import struct
 from io import BytesIO
 from unittest import TestCase
 
@@ -198,6 +199,81 @@ class CsaAsciiHeaderFromDicomMissingDataTestCase(TestCase):
         dataset = Dataset()
         dataset.SharedFunctionalGroupsSequence = Sequence([shared_group])
         self.assertIsNone(CsaAsciiHeader.from_dicom(dataset))
+
+
+def encode_implicit_vr_element(group: int, element: int, value: bytes, length: int | None = None) -> bytes:
+    """
+    Encode an element or a sequence item as implicit VR little endian.
+
+    Parameters
+    ----------
+    group, element : int
+        The tag
+    value : bytes
+        The encoded value
+    length : int, optional
+        Length to declare, if it is not the value's own
+
+    Returns
+    -------
+    bytes
+        The tag, the length and the value
+    """
+    declared_length = len(value) if length is None else length
+    return struct.pack("<HHL", group, element, declared_length) + value
+
+
+#: Tag of a sequence item.
+ITEM_TAG = (0xFFFE, 0xE000)
+
+#: Length that says a sequence or item goes on until its delimiter.
+UNDEFINED_LENGTH = 0xFFFFFFFF
+
+#: Levels of nested sequences that exceed Python's recursion limit in pydicom's reader.
+CRAFTED_NESTING_DEPTH = 2_000
+
+#: One level of nesting: an item that holds an SDS protocol sequence, both of undefined length.
+NESTED_SEQUENCE_START = encode_implicit_vr_element(*ITEM_TAG, b"", UNDEFINED_LENGTH) + encode_implicit_vr_element(
+    SDS_GROUP, 0x10FE, b"", UNDEFINED_LENGTH
+)
+
+#: Protocol sequences pydicom cannot decode, by the exception it raises for each.
+UNDECODABLE_SEQUENCES = {
+    OSError: b"\x01\x02\x03",
+    struct.error: b"\xff" * 64,
+    # An item whose Specific Character Set has a NUL byte in its name
+    ValueError: encode_implicit_vr_element(*ITEM_TAG, encode_implicit_vr_element(0x0008, 0x0005, b"ISO_IR\x00100")),
+    RecursionError: NESTED_SEQUENCE_START * CRAFTED_NESTING_DEPTH,
+}
+
+
+class CsaAsciiHeaderFromDicomUnexpectedValueTestCase(TestCase):
+    """Tests for CsaAsciiHeader.from_dicom() on corrupted or crafted private elements."""
+
+    def test_undecodable_protocol_sequence_raises_csa_read_error(self):
+        """Test that whatever pydicom raises for the sequence's bytes becomes a CsaReadError."""
+        for pydicom_error, sequence_bytes in UNDECODABLE_SEQUENCES.items():
+            with self.subTest(pydicom_error=pydicom_error.__name__):
+                shared_group = Dataset()
+                sds_block = shared_group.private_block(SDS_GROUP, SDS_CREATOR, create=True)
+                sds_block.add_new(PROTOCOL_SEQUENCE_OFFSET, "UN", sequence_bytes)
+                dataset = Dataset()
+                dataset.SharedFunctionalGroupsSequence = Sequence([shared_group])
+                with self.assertRaisesRegex(CsaReadError, "protocol sequence") as caught:
+                    CsaAsciiHeader.from_dicom(dataset)
+                self.assertIs(type(caught.exception.__cause__), pydicom_error)
+
+    def test_non_text_protocol_raises_csa_read_error(self):
+        """Test that a protocol element without text or bytes is refused, naming the type found."""
+        for vr, value, type_name in (("US", 5, "int"), ("FD", 1.5, "float"), ("LO", ["a", "b"], "MultiValue")):
+            with self.subTest(vr=vr, value=value):
+                dataset = make_xa_dataset(protocol=None)
+                shared_group = dataset.SharedFunctionalGroupsSequence[0]
+                protocol_item = shared_group[(SDS_GROUP, 0x10FE)].value[0]
+                protocol_block = protocol_item.private_block(SDS_GROUP, SDS_CREATOR, create=True)
+                protocol_block.add_new(XPROTOCOL_OFFSET, vr, value)
+                with self.assertRaisesRegex(CsaReadError, type_name):
+                    CsaAsciiHeader.from_dicom(dataset)
 
 
 class XAEnhancedIssue31RegressionTestCase(TestCase):

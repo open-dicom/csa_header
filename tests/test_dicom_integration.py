@@ -5,7 +5,9 @@ from __future__ import annotations
 from unittest import TestCase
 
 import pydicom
+from pydicom.sequence import Sequence
 
+from csa_header.exceptions import CsaReadError
 from csa_header.header import CsaHeader
 from tests.fixtures import (
     DWI_CSA_IMAGE_HEADER_INFO,
@@ -117,6 +119,32 @@ class FromDicomMissingDataTestCase(TestCase):
         other_block.add_new(IMAGE_OFFSET, "OB", read_bytes(DWI_CSA_IMAGE_HEADER_INFO))
         self.assertEqual(other_block.get_tag(IMAGE_OFFSET), 0x00291010)
         self.assertIsNone(CsaHeader.from_dicom(dcm, "image"))
+
+
+class FromDicomUnexpectedValueTestCase(TestCase):
+    """Tests for CsaHeader.from_dicom() on a header element that does not hold bytes."""
+
+    #: VR and value of header elements that hold something other than bytes, as in a corrupted
+    #: file, with the type name the error gives.
+    NON_BYTES_ELEMENTS = (
+        ("UL", 100, "int"),  # bytes(100) is 100 NUL bytes, which read as a header without tags
+        ("SL", -1, "int"),
+        ("US", [1, 2, 3], "MultiValue"),
+        ("FD", 1.5, "float"),
+        ("LO", "hello", "str"),
+        ("SQ", Sequence([pydicom.Dataset()]), "Sequence"),
+    )
+
+    def test_non_bytes_value_raises_csa_read_error(self):
+        """Test that the error names the header and the type of the value it found."""
+        for vr, value, type_name in self.NON_BYTES_ELEMENTS:
+            with self.subTest(vr=vr, value=value):
+                dcm = make_csa_dataset()
+                dcm.private_block(CSA_GROUP, CSA_CREATOR).add_new(SERIES_OFFSET, vr, value)
+                with self.assertRaises(CsaReadError) as caught:
+                    CsaHeader.from_dicom(dcm, "series")
+                self.assertIn("series", str(caught.exception))
+                self.assertIn(type_name, str(caught.exception))
 
 
 class FromDicomExtractionTestCase(TestCase):

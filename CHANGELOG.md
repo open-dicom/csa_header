@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot be parsed makes `read()` fail for the whole series header; with this argument the other tags are returned. What
   `read()` returns by default is unchanged.
 
+### Fixed
+- **Corrupted DICOM elements raise `CsaReadError` from both `from_dicom()` methods**, so a batch job that catches it no
+  longer stops on them.
+  - `CsaHeader.from_dicom()` raised `TypeError` or `ValueError` for a header element that does not hold bytes. An
+    integer of 8 or more was read as a header without tags, with no error.
+  - `CsaAsciiHeader.from_dicom()` raised `OSError`, `struct.error`, `ValueError` or `RecursionError` for a private
+    sequence that cannot be decoded. A protocol element that is not text raised `AttributeError` once it was parsed.
+- **A hexadecimal number of more than 64 digits in a protocol raises `AscconvParseError`**
+  (`MAX_ASCCONV_HEXADECIMAL_DIGITS`). From 3,572 digits on, the header was read, but printing the result or writing it as
+  JSON raised `ValueError`. Real protocols use at most 7 digits.
+
 ## [2.4.0] - 2026-12-06
 
 ### Changed

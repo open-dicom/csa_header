@@ -4,15 +4,22 @@ Definition of the :class:`CsaAsciiHeader`.
 
 from __future__ import annotations
 
+import struct
 from typing import TYPE_CHECKING, Any
 
 from pydicom.sequence import Sequence
 from pydicom.values import convert_SQ
 
+from csa_header.ascii import messages
 from csa_header.ascii.ascconv import parse_ascconv
+from csa_header.exceptions import CsaReadError
 
 if TYPE_CHECKING:
     import pydicom
+
+#: What pydicom raises for bytes that are not a valid sequence: truncated items,
+#: an unusable character set, or sequences nested past Python's recursion limit.
+_SEQUENCE_DECODING_ERRORS = (OSError, struct.error, ValueError, RecursionError)
 
 
 class CsaAsciiHeader:
@@ -86,6 +93,12 @@ class CsaAsciiHeader:
             A header for the protocol, or None if the dataset holds no XA
             Enhanced protocol. Use :attr:`parsed` to get the parsed dictionary.
 
+        Raises
+        ------
+        CsaReadError
+            The private elements that should hold the protocol are corrupted:
+            their sequence cannot be decoded, or the protocol is not text
+
         Examples
         --------
         >>> import pydicom
@@ -105,13 +118,20 @@ class CsaAsciiHeader:
             # pydicom has no dictionary entry for this private sequence, so it
             # keeps it as UN bytes when the file is implicit VR or the sequence
             # was stored as UN. Both are encoded as implicit VR little endian.
-            protocol_sequence = convert_SQ(protocol_sequence, True, True)
+            try:
+                protocol_sequence = convert_SQ(protocol_sequence, True, True)
+            except _SEQUENCE_DECODING_ERRORS as error:
+                message = messages.UNDECODABLE_PROTOCOL_SEQUENCE.format(error=error)
+                raise CsaReadError(message) from error
         if not isinstance(protocol_sequence, Sequence) or not protocol_sequence:
             return None
 
         protocol = cls._get_xa_private_value(protocol_sequence[0], cls.XA_PROTOCOL_OFFSET)
         if protocol is None:
             return None
+        if not isinstance(protocol, (str, bytes)):
+            message = messages.NON_TEXT_PROTOCOL.format(type_name=type(protocol).__name__)
+            raise CsaReadError(message)
 
         return cls(protocol)
 
