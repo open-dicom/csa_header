@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A hexadecimal number of more than 64 digits in a protocol raises `AscconvParseError`**
   (`MAX_ASCCONV_HEXADECIMAL_DIGITS`). From 3,572 digits on, the header was read, but printing the result or writing it as
   JSON raised `ValueError`. Real protocols use at most 7 digits.
+- **`CsaHeader.from_dicom()` finds a header whose private creator element, (0029,0010), is missing.** It returned `None`
+  for such files. It now looks at the usual tag, (0029,1010) or (0029,1020), and accepts a value that starts with `SV10`,
+  unless another private creator reserves that block.
 
 ## [2.4.0] - 2026-12-06
 

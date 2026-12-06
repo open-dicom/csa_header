@@ -77,6 +77,9 @@ class CsaHeader:
     #: Private creator that reserves the CSA block within :attr:`CSA_PRIVATE_GROUP`.
     CSA_PRIVATE_CREATOR: str = "SIEMENS CSA HEADER"
 
+    #: Private block that usually holds the CSA headers, reserved by (0029,0010).
+    CSA_USUAL_BLOCK: int = 0x10
+
     #: Element offset of each CSA header type within its private block. In the
     #: usual block (0x10) these are (0029,1010) and (0029,1020).
     CSA_ELEMENT_OFFSETS: ClassVar[dict[str, int]] = {
@@ -528,7 +531,8 @@ class CsaHeader:
 
         The CSA block is found through its private creator, so the header is
         found wherever the dataset reserved that block, not only at the usual
-        (0029,10xx) position.
+        (0029,10xx) position. If no element reserves a CSA block, the usual
+        position is tried.
 
         Parameters
         ----------
@@ -551,8 +555,7 @@ class CsaHeader:
         try:
             csa_block = dcm_data.private_block(cls.CSA_PRIVATE_GROUP, cls.CSA_PRIVATE_CREATOR)
         except KeyError:
-            # No element reserves a CSA block, so the dataset holds no CSA header.
-            return None
+            return cls._extract_csa_bytes_without_creator(dcm_data, csa_type)
 
         element_offset = cls.CSA_ELEMENT_OFFSETS[csa_type]
         if element_offset not in csa_block:
@@ -570,6 +573,38 @@ class CsaHeader:
         return value
 
     @classmethod
+    def _extract_csa_bytes_without_creator(cls, dcm_data: pydicom.Dataset, csa_type: str) -> bytes | None:
+        """
+        Extract raw CSA header bytes from a dataset without a CSA private creator.
+
+        Some files hold the headers without their private creator element. With
+        no creator to say whose the element at the usual position is, its value
+        is taken for a CSA header only if it starts as a type 2 header does.
+
+        Parameters
+        ----------
+        dcm_data : pydicom.Dataset
+            DICOM dataset in which no element reserves a CSA block
+        csa_type : str
+            Type of CSA header to extract ('image' or 'series'), lowercase
+
+        Returns
+        -------
+        bytes or None
+            Raw CSA header bytes, or None if another creator reserves the usual
+            block, or the usual position holds no type 2 header
+        """
+        if (cls.CSA_PRIVATE_GROUP, cls.CSA_USUAL_BLOCK) in dcm_data:
+            return None
+
+        usual_element_number = (cls.CSA_USUAL_BLOCK << 8) + cls.CSA_ELEMENT_OFFSETS[csa_type]
+        element = dcm_data.get((cls.CSA_PRIVATE_GROUP, usual_element_number))
+        if element is None or not isinstance(element.value, bytes):
+            return None
+
+        return element.value if element.value.startswith(cls.TYPE_2_IDENTIFIER) else None
+
+    @classmethod
     def from_dicom(
         cls,
         dcm_data: pydicom.Dataset,
@@ -581,7 +616,9 @@ class CsaHeader:
         The CSA block is located through its private creator
         (``SIEMENS CSA HEADER``), as DICOM's private tag rules intend, so the
         header is found even when the block is not at the usual (0029,10xx)
-        position. The implementation is inspired by nibabel's
+        position. If the dataset has lost its private creator element, a header
+        at the usual position is still found, provided it starts with ``SV10``.
+        The implementation is inspired by nibabel's
         ``get_csa_header()`` function, adapted to csa_header's API design.
 
         For more information on nibabel's CSA header support, see:
