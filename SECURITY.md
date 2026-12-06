@@ -80,7 +80,8 @@ csa_header includes the following security-conscious features:
 - **Bounds checking**: `CsaHeader` checks each item's length against the size of the header before reading it
 - **Type checking**: mypy checks the package's type hints on every pull request
 - **Error handling**: Comprehensive exception handling for malformed data
-- **No dynamic code execution**: The parser does not use `eval()` or similar functions (except for controlled AST parsing of ASCCONV protocol text)
+- **No dynamic code execution**: The parser does not use `eval()` or similar functions, and reads ASCCONV protocols
+  with its own line-by-line parser rather than Python's
 
 ## Acknowledgments
 

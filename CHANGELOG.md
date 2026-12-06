@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **ASCCONV protocols are parsed about 4 to 6 times faster.** csa_header parsed them by rewriting them as Python
+  source for Python's own parser, which took nearly all of a series header's `read()` time. A parser of the ASCCONV
+  grammar now reads the bundled headers and protocols 3.9 to 5.9 times faster (13.3 ms down to 2.6 ms for the VE11
+  series header) and returns exactly what 2.3.1 returned for them.
+- **Python syntax that no protocol uses now raises `AscconvParseError`**, naming the line: underscored numbers
+  (`1_000`), two statements on one line (`lA = 1; lB = 2`), lines that assign nothing (Python's parser skipped them
+  silently), parentheses, string prefixes (`r""x""`), adjacent strings, octal and binary numbers, strings in
+  apostrophes, whitespace inside a path, and names with non-ASCII letters. The values of the `__attribute__` lines that
+  are dropped must now be numbers or strings too.
+- **A value assigned twice keeps the later value**, whatever its type: a string or float assigned twice raised an
+  unreadable error. A list item padded with `None` can now be assigned by a later line, which also raised.
+- Protocol errors name the line, say what is wrong and quote at most 80 characters of the line, for example "Line 2 of
+  the ASCCONV protocol uses 'sA' as a value, but an earlier line made it a struct."
+- Removed `assign_to_atoms` and `obj_from_atoms`, undocumented helpers that took Python syntax-tree nodes, with
+  `TERMINAL_DIGIT_PATTERN`, `TERMINAL_DIGIT_RE`, `LITERAL_VALUE_TYPES`, `NUMERIC_VALUE_TYPES` and `NoValue`.
+
 ### Fixed
 - **The NiBabel examples.** The README, `examples/README.md` and `examples/nibabel_integration.py` loaded the DICOM
   with `nib.load()`, which cannot open a DICOM file. They now read the image through NiBabel's DICOM wrapper.
@@ -16,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for all of them.
 - The Zenodo and `CITATION.cff` descriptions no longer claim support for type 1 CSA headers, and `SECURITY.md` no
   longer names numpy as a dependency or claims strict mypy.
+- **Python 3.10 no longer crashes on a deeply nested protocol.** This closes the known limit of 2.3.1: the 260 KB
+  header that crashed the Python 3.10 interpreter now raises `AscconvParseError`, as on every other version.
+- A malformed number no longer prints a `SyntaxWarning` on Python 3.12 and later, and a NUL byte in a protocol is
+  reported with its line number instead of "Line None".
 
 ## [2.3.1] - 2026-12-06
 

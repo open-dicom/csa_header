@@ -19,30 +19,31 @@ giving the object type (``s`` for Struct, ``a`` for Array, ``l`` for Long).
 Notice too that we can't ignore these because variables may only differ in
 their prefix, as in ``tFree`` and ``alFree`` above.
 
-The ``ASCCONV`` text looks very much like standard Python assignment syntax,
-with a few exceptions.  Specifically:
+Each line is blank, a ``#`` comment, or an assignment, ``path = value``, which
+a ``#`` comment may follow:
 
-* The string quotes may or may not be doubled, as in ``""``, and as in the
-  examples above.
-* The last example line above is invalid Python syntax, because of the integer
-  attribute name.
+* A path is a name followed by ``.member`` and ``[index]`` steps. A final
+  numbered member, as in ``sComment.0`` above, is a list index too.
+* A value is a decimal or hexadecimal integer or a float, each optionally
+  negative, or a string. A string is quoted with the delimiter given to
+  :func:`parse_ascconv_text` (doubled quotes, ``""``, in CSA headers), and may
+  then span lines, or with single quotes (``"``) on one line.
 
-We deal with the first two exceptions by string replacements before parsing.
+Lines like ``sWipMemBlock.alFree[0] = 2`` make ``alFree`` a list, but prior
+lines like ``sWipMemBlock.alFree.__attribute__.size = 64`` would make it a
+struct. Assignments with an ``__attribute__`` step are therefore dropped.
 
-We can then parse the text with the Python AST parser.
-
-The last problem for assignment is that lines like ``sWipMemBlock.alFree[0]	 =
-2`` look like list assignment, but there may also be prior lines like
-``sWipMemBlock.alFree.__attribute__.size = 64``, implying object assignment.
-
-We deal with this by dropping any assignments containing ``__attribute__``.
+The text resembles Python, and csa_header parsed it with Python's own parser
+up to version 2.3. Python syntax that no protocol uses, such as ``1_000`` or
+``lA = 1; lB = 2``, is now refused.
 """
 
 from __future__ import annotations
 
-import ast
+import functools
+import keyword
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Iterator
 
 from csa_header.ascii import messages
 from csa_header.exceptions import CsaReadError
@@ -71,18 +72,6 @@ ASCCONV_PATTERN = ASCCONV_BEGIN_LINE_PATTERN + r"(.*?)" + ASCCONV_END_MARKER
 #: quadratic time, so it finds the block with string searches instead.
 ASCCONV_RE = re.compile(ASCCONV_PATTERN, flags=re.M | re.S)
 
-#: Terminal integer identifer regular expression pattern.
-TERMINAL_DIGIT_PATTERN = r"^(.*)\.(\d+)(\s+=)"
-
-#: Regular expression to replace terminal integer identifiers.
-TERMINAL_DIGIT_RE = re.compile(TERMINAL_DIGIT_PATTERN, re.M)
-
-#: Types of the literal values an ASCCONV assignment may hold.
-LITERAL_VALUE_TYPES = (int, float, str)
-
-#: Types of the literal values an ASCCONV assignment may negate.
-NUMERIC_VALUE_TYPES = (int, float)
-
 #: Most entries an assignment may add past the end of a list, as ``None``
 #: padding. Real protocols jump at most 63 entries past a list's end (measured
 #: on 8 protocols from syngo MR VB to XA60); the limit stops a crafted line such
@@ -97,9 +86,87 @@ MAX_ASCCONV_PADDING_ENTRIES = 65_536
 
 #: Most steps one assignment's path may take, counting its name, each
 #: ``.member`` and each ``[index]``. Real paths take at most 8 (measured on the
-#: five bundled protocols); the limit makes a crafted, deeply nested path fail
-#: the same way on every Python version.
+#: five bundled protocols); the limit stops a crafted, deeply nested path
+#: early.
 MAX_ASCCONV_PATH_DEPTH = 64
+
+#: Whitespace that may separate the parts of an assignment: spaces, tabs and
+#: form feeds, as Python's parser allowed.
+_WHITESPACE_PATTERN = r"[ \t\f]*"
+
+#: A name: ASCII letters, digits and underscores, not starting with a digit.
+_NAME_PATTERN = r"[A-Za-z_][A-Za-z0-9_]*"
+
+#: A list index: a decimal integer written as Python writes one, without
+#: leading zeros unless it is zero.
+_INDEX_PATTERN = r"(?:[1-9][0-9]*|0+)"
+
+#: A path: a name, ``.member`` and ``[index]`` steps, and an optional final
+#: numbered member, such as ``.0``.
+_PATH_PATTERN = rf"{_NAME_PATTERN}(?:\.{_NAME_PATTERN}|\[{_INDEX_PATTERN}\])*(?:\.{_INDEX_PATTERN})?"
+
+#: The start of an assignment: its path at the start of the line, then ``=``.
+_ASSIGNMENT_START_PATTERN = rf"(?P<path>{_PATH_PATTERN}){_WHITESPACE_PATTERN}={_WHITESPACE_PATTERN}"
+
+#: A number: an optional minus sign, then a hexadecimal integer, a float or a
+#: decimal integer, each written as Python writes one but without underscores.
+_NUMBER_PATTERN = (
+    r"(?P<negative>-)?(?:"
+    r"0[xX](?P<hexadecimal>[0-9a-fA-F]+)"
+    r"|(?P<float>(?:[0-9]+\.[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+)"
+    r"|(?P<decimal>[1-9][0-9]*|0+)"
+    r")"
+)
+
+#: The quote mark of a string in single quotes.
+_SINGLE_QUOTE = '"'
+
+#: A string in single quotes: no quote inside, and no line break.
+_SINGLE_QUOTED_STRING_PATTERN = r'"(?P<single_quoted>[^"]*)"'
+
+#: What may follow a value on its line: whitespace, then an optional comment.
+_LINE_END_PATTERN = rf"{_WHITESPACE_PATTERN}(?:#.*)?"
+
+#: Regular expression to match the start of an assignment.
+_ASSIGNMENT_START_RE = re.compile(_ASSIGNMENT_START_PATTERN)
+
+#: Regular expression to match a number where a value starts.
+_NUMBER_RE = re.compile(_NUMBER_PATTERN)
+
+#: Regular expression to match what may follow a value on its line. A whole
+#: line it matches is blank or a comment.
+_LINE_END_RE = re.compile(_LINE_END_PATTERN)
+
+#: Names Python reserves. Python's parser refused them as ASCCONV names, and
+#: they are still refused.
+_PYTHON_KEYWORDS = frozenset(keyword.kwlist)
+
+#: Path step of the assignments that are dropped.
+_ATTRIBUTE_STEP = "__attribute__"
+
+#: Names a path step must be checked for: one is refused, the other dropped.
+_NAMES_TO_CHECK = _PYTHON_KEYWORDS | {_ATTRIBUTE_STEP}
+
+#: Characters a list index step starts with, telling it apart from a name.
+_DIGITS = "0123456789"
+
+#: Most characters of a line an error message quotes.
+_MAX_QUOTED_CHARACTERS = 80
+
+#: Marks a line an error message quotes in part.
+_TRUNCATION_MARK = "..."
+
+#: How error messages name each kind of thing a path may hold.
+_KIND_NAMES: dict[type, str] = {dict: "a struct", list: "a list"}
+
+#: How error messages name a number or string a path holds.
+_VALUE_KIND_NAME = "a value"
+
+#: One step of a path: a dict key, or a list index.
+_PathStep = str | int
+
+#: A value an assignment holds.
+_AscconvValue = int | float | str
 
 
 class AscconvParseError(CsaReadError):
@@ -111,12 +178,6 @@ class AscconvParseError(CsaReadError):
     """
 
 
-class NoValue:
-    """
-    Signals no value present.
-    """
-
-
 class _PaddingBudget:
     """
     Count the ``None`` padding entries one protocol may still add to its lists.
@@ -125,7 +186,7 @@ class _PaddingBudget:
     def __init__(self) -> None:
         self.remaining = MAX_ASCCONV_PADDING_ENTRIES
 
-    def spend(self, n_entries: int) -> None:
+    def spend(self, n_entries: int, line_number: int) -> None:
         """
         Take `n_entries` padding entries from the budget.
 
@@ -133,6 +194,8 @@ class _PaddingBudget:
         ----------
         n_entries : int
             Padding entries one assignment adds to a list
+        line_number : int
+            Line of the assignment, for the error message
 
         Raises
         ------
@@ -140,237 +203,637 @@ class _PaddingBudget:
             Fewer than `n_entries` entries are left
         """
         if n_entries > self.remaining:
-            message = messages.PADDING_BUDGET_EXCEEDED.format(max_entries=MAX_ASCCONV_PADDING_ENTRIES)
+            message = messages.PADDING_BUDGET_EXCEEDED.format(
+                line_number=line_number, max_entries=MAX_ASCCONV_PADDING_ENTRIES
+            )
             raise AscconvParseError(message)
         self.remaining -= n_entries
 
 
-def assign_to_atoms(assign_ast: ast.Assign, default_class: type = int) -> Sequence[tuple[ast.expr, type, str | int]]:
+def _quote_in_part(text: str) -> str:
     """
-    Parse single assignment ast from ascconv line into atoms.
+    Quote the start of `text` for an error message.
 
     Parameters
     ----------
-    assign_ast : assignment statement ast
-        ast derived from single line of ascconv file
-    default_class : class, optional
-        Class that will create an object where we cannot yet know the object
-        type in the assignment
-
-    Returns
-    -------
-    atoms : list
-        List of length 3 tuples, where tuple values represent ``(target,
-        obj_type, obj_id)``.  Defines left to right sequence of assignment in
-        `line_ast`
-
-    Raises
-    ------
-    AscconvParseError
-        The assignment has several targets, a target that is not a name,
-        member or list item, or a path more than
-        :data:`MAX_ASCCONV_PATH_DEPTH` steps deep
-    """
-    n_targets = len(assign_ast.targets)
-    if n_targets != 1:
-        message = messages.AST_N_TARGETS.format(n_targets=n_targets)
-        raise AscconvParseError(message)
-    target = assign_ast.targets[0]
-    atoms: list[tuple[ast.expr, type, str | int]] = []
-    prev_target_type: type = default_class  # Placeholder for any scalar value
-    while True:
-        if len(atoms) == MAX_ASCCONV_PATH_DEPTH:
-            message = messages.PATH_TOO_DEEP.format(line_number=assign_ast.lineno, max_depth=MAX_ASCCONV_PATH_DEPTH)
-            raise AscconvParseError(message)
-        if isinstance(target, ast.Name):
-            atoms.append((target, prev_target_type, target.id))
-            break
-        if isinstance(target, ast.Attribute):
-            atoms.append((target, prev_target_type, target.attr))
-            target = target.value
-            prev_target_type = dict
-        elif isinstance(target, ast.Subscript):
-            index = _get_index(target.slice)
-            atoms.append((target, prev_target_type, index))
-            target = target.value
-            prev_target_type = list
-        else:
-            message = messages.UNEXPECTED_LHS.format(line_number=assign_ast.lineno, description=_describe_node(target))
-            raise AscconvParseError(message)
-    return atoms[::-1]
-
-
-def _describe_node(node: ast.expr) -> str:
-    """
-    Describe an expression of a malformed ASCCONV line by its kind alone.
-
-    Error messages never print the expression itself: a crafted one can be
-    nested too deeply for :func:`ast.unparse`, or hold an integer too long to
-    turn into text, and either would raise instead of the parse error.
-
-    Parameters
-    ----------
-    node : ast.expr
-        The unexpected expression
+    text : str
+        Text from the protocol, of any length
 
     Returns
     -------
     str
-        Such as ``"str literal"`` or ``"UnaryOp expression"``
+        The ``repr`` of at most :data:`_MAX_QUOTED_CHARACTERS` characters of
+        `text`, marked if `text` is longer
     """
-    if isinstance(node, ast.Constant):
-        return f"{type(node.value).__name__} literal"
-    return f"{type(node).__name__} expression"
+    if len(text) <= _MAX_QUOTED_CHARACTERS:
+        return repr(text)
+    return repr(text[:_MAX_QUOTED_CHARACTERS]) + _TRUNCATION_MARK
 
 
-def _get_index(index_node: ast.expr) -> int:
+def _invalid_line_error(line_number: int, line: str, problem: str) -> AscconvParseError:
     """
-    Return the list index of one ASCCONV subscript, such as the 2 in ``sA[2]``.
-
-    Raises
-    ------
-    AscconvParseError
-        The index is not a non-negative integer literal
-    """
-    # bool is a subclass of int, so compare the exact type.
-    if not isinstance(index_node, ast.Constant) or type(index_node.value) is not int:
-        message = messages.UNEXPECTED_INDEX.format(
-            line_number=index_node.lineno, description=_describe_node(index_node)
-        )
-        raise AscconvParseError(message)
-    index: int = index_node.value
-    return index
-
-
-def _create_obj_in(maker: Callable, name: str, root: dict) -> dict | list:
-    """
-    Find or create object `maker` in dict-like `root` with given `name`.
-
-    Returns corresponding value if there is already a key matching `name` in
-    `root`. Otherwise, create new object with `maker`, insert into dictionary,
-    and return new object.
-
-    Can therefore modify `root` in place.
-    """
-    obj = root.get(name, NoValue)
-    if obj is not NoValue:
-        return obj  # type: ignore[no-any-return]
-    obj = maker()
-    root[name] = obj
-    return obj  # type: ignore[no-any-return]
-
-
-def _create_subscript_in(maker: Callable, index: int, root: list, padding_budget: _PaddingBudget) -> dict | list:
-    """
-    Find or create and insert object of type `maker` in `root` at `index`.
-
-    If `root` is long enough to contain this `index`, return the object at that
-    index.  Otherwise, extend `root` with None elements to contain index
-    `index`, then create a new object by calling `maker`, insert at the end of
-    the list, and return this object. The None elements are taken from
-    `padding_budget`.
-
-    Can therefore modify `root` in place.
-
-    Raises
-    ------
-    AscconvParseError
-        `index` is more than :data:`MAX_ASCCONV_INDEX_GAP` entries past the end
-        of `root`, or `padding_budget` has too few entries left
-    """
-    curr_n = len(root)
-    if curr_n > index:
-        return root[index]  # type: ignore[no-any-return]
-    gap = index - curr_n
-    if gap > MAX_ASCCONV_INDEX_GAP:
-        # The message leaves out the index: a crafted one can be too long to
-        # turn into text.
-        message = messages.INDEX_GAP_TOO_LARGE.format(max_gap=MAX_ASCCONV_INDEX_GAP)
-        raise AscconvParseError(message)
-    padding_budget.spend(gap)
-    obj = maker()
-    root += [None] * gap + [obj]
-    return obj  # type: ignore[no-any-return]
-
-
-def obj_from_atoms(
-    atoms: Sequence[tuple[ast.expr, type, str | int]],
-    namespace: dict,
-    padding_budget: _PaddingBudget | None = None,
-) -> tuple[dict | list | None, str | int | None]:
-    """
-    Return object defined by list `atoms` in dict-like `namespace`.
+    Create the error for a line outside the ASCCONV grammar.
 
     Parameters
     ----------
-    atoms : Iterable
-        Iterable of atoms, where atoms are length 3 tuples of (target,
-        obj_type, obj_id)
-    namespace : dict-like
-        Namespace in which object will be defined
-    padding_budget : _PaddingBudget, optional
-        Padding the whole protocol may still add to its lists; a full budget
-        of :data:`MAX_ASCCONV_PADDING_ENTRIES` if not given
+    line_number : int
+        Number of the line, from 1 at the first line of the protocol
+    line : str
+        The line
+    problem : str
+        What is wrong with it, one of the problems in :mod:`messages`
 
     Returns
     -------
-    obj_root : object
-        Namespace such that we can set a desired value to the object defined in
-        `atoms` with ``obj_root[obj_key] = value``.  `None` signals that the
-        function wants to discard this assignment
-    obj_key : str or int or None
-        Index into list or key into dictionary for `obj_root`.  If function
-        rejects assignment, and `obj_root` is None, `obj_key` should be `None`
+    AscconvParseError
+        The error to raise
     """
-    if padding_budget is None:
-        padding_budget = _PaddingBudget()
-    root_obj: dict | list = namespace
-    atoms = list(atoms)
-    # Discard __attribute__ lines.
-    if any(e for e in atoms if e[2] == "__attribute__"):
-        return None, None
-    prev_root: dict | list = namespace
-    name: str | int = ""
-    for el in atoms:
-        prev_root = root_obj
-        target, maker, name = el
-        if isinstance(target, (ast.Attribute, ast.Name)):
-            root_obj = _create_obj_in(maker, name, root_obj)  # type: ignore[arg-type]
-        elif isinstance(target, ast.Subscript):
-            root_obj = _create_subscript_in(maker, name, root_obj, padding_budget)  # type: ignore[arg-type]
-        else:
-            message = messages.UNEXPECTED_TARGET.format(target=target, el=el)
-            raise AscconvParseError(message)
-        if not isinstance(root_obj, maker):
-            message = messages.BAD_ASCCONV_TYPE.format(el=el, maker=maker, expected_type=type(root_obj))
-            raise AscconvParseError(message)
-    return prev_root, name
+    excerpt = _quote_in_part(line)
+    message = messages.INVALID_LINE.format(line_number=line_number, problem=problem, excerpt=excerpt)
+    return AscconvParseError(message)
 
 
-def _get_value(assign: ast.Assign) -> int | float | str:
+def _format_path(steps: list[_PathStep]) -> str:
     """
-    Return the literal value assigned by one ASCCONV line.
+    Write `steps` as an ASCCONV path, for an error message.
 
-    Every literal parses as ``ast.Constant`` (Python 3.8+); the ``ast.Num``
-    and ``ast.Str`` aliases this used to check were removed in Python 3.14.
+    Parameters
+    ----------
+    steps : list[str | int]
+        Dict keys and list indices
+
+    Returns
+    -------
+    str
+        Such as ``sA.asB[0]``
+    """
+    path = "".join(f"[{step}]" if isinstance(step, int) else f".{step}" for step in steps)
+    return path.removeprefix(".")
+
+
+def _kind_name(node: object) -> str:
+    """
+    Name the kind of thing `node` is in an error message.
+
+    Parameters
+    ----------
+    node : object
+        A dict, a list, or a value
+
+    Returns
+    -------
+    str
+        ``"a struct"``, ``"a list"`` or ``"a value"``
+    """
+    return _KIND_NAMES.get(type(node), _VALUE_KIND_NAME)
+
+
+def _split_last_step(path: str) -> tuple[str, str]:
+    """
+    Split a path the grammar matched into its parent's path and its last step.
+
+    Parameters
+    ----------
+    path : str
+        The path, such as ``sA.asB[2]``
+
+    Returns
+    -------
+    tuple[str, str]
+        The parent's path (empty for a name alone) and the last step's text,
+        such as ``("sA.asB", "2")``
+    """
+    if path[-1] == "]":
+        bracket_index = path.rindex("[")
+        return path[:bracket_index], path[bracket_index + 1 : -1]
+    parent_path, _, last_step_text = path.rpartition(".")
+    return parent_path, last_step_text
+
+
+def _split_path(path: str, line: str, line_number: int) -> list[_PathStep] | None:
+    """
+    Split a path the grammar matched into dict keys and list indices.
+
+    Parameters
+    ----------
+    path : str
+        The path, such as ``sA.asB[2].lC``
+    line : str
+        The line, for error messages
+    line_number : int
+        Number of the line, for error messages
+
+    Returns
+    -------
+    list[str | int] or None
+        The steps, such as ``['sA', 'asB', 2, 'lC']``, or None if the
+        assignment is dropped because a step is ``__attribute__``
 
     Raises
     ------
     AscconvParseError
-        The assigned value is not a number, a string or a negated number
+        The path uses a Python keyword as a name, or has an index too long to
+        convert
     """
-    value = assign.value
-    if isinstance(value, ast.Constant) and isinstance(value.value, LITERAL_VALUE_TYPES):
-        return value.value
-    if (
-        isinstance(value, ast.UnaryOp)
-        and isinstance(value.op, ast.USub)
-        and isinstance(value.operand, ast.Constant)
-        and isinstance(value.operand.value, NUMERIC_VALUE_TYPES)
-    ):
-        return -value.operand.value
-    message = messages.UNEXPECTED_RHS.format(line_number=assign.lineno, description=_describe_node(value))
-    raise AscconvParseError(message)
+    step_texts = path.replace("]", "").replace("[", ".").split(".")
+    if not _PYTHON_KEYWORDS.isdisjoint(step_texts):
+        raise _invalid_line_error(line_number, line, messages.KEYWORD_AS_NAME)
+    if _ATTRIBUTE_STEP in step_texts:
+        return None
+    return [_parse_step(step_text, line, line_number) for step_text in step_texts]
+
+
+def _parse_step(step_text: str, line: str, line_number: int) -> _PathStep:
+    """
+    Turn the text of one path step into a dict key or a list index.
+
+    Parameters
+    ----------
+    step_text : str
+        A name, or the digits of an index
+    line : str
+        The line, for error messages
+    line_number : int
+        Number of the line, for error messages
+
+    Returns
+    -------
+    str or int
+        The name, or the index
+
+    Raises
+    ------
+    AscconvParseError
+        The index has too many digits to convert
+    """
+    if step_text[0] not in _DIGITS:
+        return step_text
+    try:
+        return int(step_text)
+    except ValueError as error:
+        # Python refuses to convert a decimal integer of more than 4,300 digits.
+        raise _invalid_line_error(line_number, line, messages.TOO_MANY_DIGITS) from error
+
+
+def _conflict_error(path: str, used_as: str, existing_node: object, line_number: int) -> AscconvParseError:
+    """
+    Create the error for a path used as another kind of thing than before.
+
+    Parameters
+    ----------
+    path : str
+        The path, up to the step in conflict
+    used_as : str
+        What the line uses it as: ``"a struct"``, ``"a list"`` or ``"a value"``
+    existing_node : object
+        What an earlier line made it
+    line_number : int
+        Line of the assignment
+
+    Returns
+    -------
+    AscconvParseError
+        The error to raise
+    """
+    message = messages.PATH_CONFLICT.format(
+        line_number=line_number,
+        path=_quote_in_part(path),
+        used_as=used_as,
+        made=_kind_name(existing_node),
+    )
+    return AscconvParseError(message)
+
+
+class _ProtocolBuilder:
+    """
+    Build a parsed protocol's nested dicts and lists, one assignment at a time.
+    """
+
+    def __init__(self) -> None:
+        self.protocol: dict = {}
+        self._padding_budget = _PaddingBudget()
+        # The struct or list each parent path seen so far leads to. A struct or
+        # list stays where it is once created, so lines assigning to the
+        # members of one struct walk its path only once.
+        self._containers: dict[str, dict | list] = {"": self.protocol}
+
+    def assign(self, path: str, value: _AscconvValue, line: str, line_number: int) -> None:
+        """
+        Assign `value` to `path`, creating the structs and lists on the way.
+
+        A value assigned again replaces the earlier value, and a list item
+        that is ``None`` padding may be assigned later. Assignments with an
+        ``__attribute__`` step are dropped.
+
+        Parameters
+        ----------
+        path : str
+            A path the grammar matched, such as ``sA.asB[2].lC``
+        value : int or float or str
+            The value
+        line : str
+            The line, for error messages
+        line_number : int
+            Number of the line, for error messages
+
+        Raises
+        ------
+        AscconvParseError
+            The path is more than :data:`MAX_ASCCONV_PATH_DEPTH` steps deep,
+            uses a Python keyword as a name, uses a struct, list or value as
+            another kind of thing, or has an index more than
+            :data:`MAX_ASCCONV_INDEX_GAP` entries past the end of its list, or
+            the protocol's padding exceeds :data:`MAX_ASCCONV_PADDING_ENTRIES`
+            entries
+        """
+        parent_path, last_step_text = _split_last_step(path)
+        container = self._containers.get(parent_path)
+        if container is None or last_step_text in _NAMES_TO_CHECK:
+            new_parent = self._find_new_parent(path, parent_path, line, line_number)
+            if new_parent is None:
+                return
+            container, last_step = new_parent
+        elif last_step_text[0] in _DIGITS:
+            # The parent was checked when it was found first, and it was at most
+            # MAX_ASCCONV_PATH_DEPTH - 1 steps deep, so only the last step is new.
+            last_step = _parse_step(last_step_text, line, line_number)
+        else:
+            last_step = last_step_text
+        self._set_value(container, last_step, value, path=path, parent_path=parent_path, line_number=line_number)
+
+    def _find_new_parent(
+        self, path: str, parent_path: str, line: str, line_number: int
+    ) -> tuple[dict | list, _PathStep] | None:
+        """
+        Check a path whose parent is not known yet, and find or create the parent.
+
+        Parameters
+        ----------
+        path : str
+            A path the grammar matched
+        parent_path : str
+            The path without its last step
+        line : str
+            The line, for error messages
+        line_number : int
+            Number of the line, for error messages
+
+        Returns
+        -------
+        tuple[dict or list, str or int] or None
+            The struct or list the last step is in, and the last step; None if
+            the assignment is dropped because a step is ``__attribute__``
+
+        Raises
+        ------
+        AscconvParseError
+            The path is more than :data:`MAX_ASCCONV_PATH_DEPTH` steps deep or
+            uses a Python keyword as a name, or walking it fails
+        """
+        depth = 1 + path.count(".") + path.count("[")
+        if depth > MAX_ASCCONV_PATH_DEPTH:
+            message = messages.PATH_TOO_DEEP.format(line_number=line_number, max_depth=MAX_ASCCONV_PATH_DEPTH)
+            raise AscconvParseError(message)
+        steps = _split_path(path, line, line_number)
+        if steps is None:
+            return None
+        container = self._walk_to_parent(steps, line_number)
+        self._containers[parent_path] = container
+        return container, steps[-1]
+
+    def _walk_to_parent(self, steps: list[_PathStep], line_number: int) -> dict | list:
+        """
+        Return the struct or list a path's last step is in, creating what is missing.
+
+        Parameters
+        ----------
+        steps : list[str | int]
+            The path: dict keys and list indices, starting with a dict key
+        line_number : int
+            Line of the assignment, for error messages
+
+        Returns
+        -------
+        dict or list
+            The struct (for a named last step) or list (for an index)
+
+        Raises
+        ------
+        AscconvParseError
+            A step holds another kind of thing than the path needs there, an
+            index is too far past the end of its list, or the padding budget
+            runs out
+        """
+        container: dict | list = self.protocol
+        for step_index in range(len(steps) - 1):
+            step = steps[step_index]
+            child_type = list if type(steps[step_index + 1]) is int else dict
+            if type(container) is dict:
+                child = container.get(step)
+                if child is None:
+                    child = container[step] = child_type()
+            elif step < len(container):  # type: ignore[operator]
+                child = container[step]  # type: ignore[index]
+                if child is None:  # None padding, assigned at last
+                    child = container[step] = child_type()  # type: ignore[index]
+            else:
+                child = child_type()
+                self._append(container, step, child, line_number)  # type: ignore[arg-type]
+            if type(child) is not child_type:
+                walked_path = _format_path(steps[: step_index + 1])
+                raise _conflict_error(walked_path, _kind_name(child_type()), child, line_number)
+            container = child
+        return container
+
+    def _set_value(
+        self,
+        container: dict | list,
+        last_step: _PathStep,
+        value: _AscconvValue,
+        *,
+        path: str,
+        parent_path: str,
+        line_number: int,
+    ) -> None:
+        """
+        Set the last step of a path to `value`.
+
+        Parameters
+        ----------
+        container : dict or list
+            The struct or list the last step is in
+        last_step : str or int
+            The last step: a dict key, or a list index
+        value : int or float or str
+            The value
+        path : str
+            The whole path, for error messages
+        parent_path : str
+            The path of `container`, for error messages
+        line_number : int
+            Line of the assignment, for error messages
+
+        Raises
+        ------
+        AscconvParseError
+            `container` is not the kind of thing `last_step` needs, or a struct
+            or list is already at `last_step`
+        """
+        if type(last_step) is int:
+            if type(container) is not list:
+                raise _conflict_error(parent_path, _kind_name([]), container, line_number)
+            if last_step >= len(container):
+                self._append(container, last_step, value, line_number)
+                return
+            previous = container[last_step]
+        else:
+            if type(container) is not dict:
+                raise _conflict_error(parent_path, _kind_name({}), container, line_number)
+            previous = container.get(last_step)
+        if type(previous) is dict or type(previous) is list:
+            raise _conflict_error(path, _VALUE_KIND_NAME, previous, line_number)
+        container[last_step] = value  # type: ignore[index]
+
+    def _append(self, container: list, index: int, item: object, line_number: int) -> None:
+        """
+        Put `item` at `index`, past the end of `container`, padding with ``None``.
+
+        Parameters
+        ----------
+        container : list
+            The list
+        index : int
+            Index of the new item, at least ``len(container)``
+        item : object
+            The new item
+        line_number : int
+            Line of the assignment, for error messages
+
+        Raises
+        ------
+        AscconvParseError
+            `index` is more than :data:`MAX_ASCCONV_INDEX_GAP` entries past the
+            end of `container`, or the padding budget has too few entries left
+        """
+        gap = index - len(container)
+        if gap > MAX_ASCCONV_INDEX_GAP:
+            # The message leaves out the index: a crafted one can be too long
+            # to turn into text.
+            message = messages.INDEX_GAP_TOO_LARGE.format(line_number=line_number, max_gap=MAX_ASCCONV_INDEX_GAP)
+            raise AscconvParseError(message)
+        self._padding_budget.spend(gap, line_number)
+        container.extend([None] * gap)
+        container.append(item)
+
+
+def _value_from_match(value_match: re.Match[str], line: str, line_number: int) -> _AscconvValue:
+    """
+    Convert the value a pattern matched: a number, or a string's text.
+
+    Parameters
+    ----------
+    value_match : re.Match
+        A match whose last group to match is the value, named for its kind
+        (``delimited``, ``single_quoted``, ``hexadecimal``, ``float`` or
+        ``decimal``), and that may have matched a ``negative`` sign
+    line : str
+        The line, for error messages
+    line_number : int
+        Number of the line, for error messages
+
+    Returns
+    -------
+    int or float or str
+        The value
+
+    Raises
+    ------
+    AscconvParseError
+        A decimal integer has too many digits to convert
+    """
+    value_kind = value_match.lastgroup
+    value_text = value_match[value_kind]  # type: ignore[index]
+    number: int | float
+    if value_kind == "decimal":
+        try:
+            number = int(value_text)
+        except ValueError as error:
+            # Python refuses to convert a decimal integer of more than 4,300 digits.
+            raise _invalid_line_error(line_number, line, messages.TOO_MANY_DIGITS) from error
+    elif value_kind == "float":
+        number = float(value_text)
+    elif value_kind == "hexadecimal":
+        number = int(value_text, 16)
+    else:
+        return value_text
+    return -number if value_match["negative"] else number
+
+
+@functools.lru_cache(maxsize=8)
+def _compile_assignment_line_re(delimiter: str) -> re.Pattern[str]:
+    """
+    Compile the regular expression of a whole assignment line on its own.
+
+    It covers every assignment but one whose string spans lines.
+
+    Parameters
+    ----------
+    delimiter : str
+        String delimiter
+
+    Returns
+    -------
+    re.Pattern
+        Pattern to match a whole line with
+    """
+    quoted_delimiter = re.escape(delimiter)
+    first_character = re.escape(delimiter[0])
+    # Text without the delimiter: characters other than its first, or its first
+    # where the delimiter doesn't start.
+    delimited_text = rf"[^{first_character}]*(?:(?!{quoted_delimiter}){first_character}[^{first_character}]*)*"
+    delimited_string = rf"{quoted_delimiter}(?P<delimited>{delimited_text}){quoted_delimiter}"
+    single_quoted_string = rf"(?!{quoted_delimiter}){_SINGLE_QUOTED_STRING_PATTERN}"
+    value = rf"(?:{delimited_string}|{single_quoted_string}|{_NUMBER_PATTERN})"
+    return re.compile(_ASSIGNMENT_START_PATTERN + value + _LINE_END_PATTERN)
+
+
+def _read_string_spanning_lines(
+    first_line: str,
+    text_start: int,
+    delimiter: str,
+    numbered_lines: Iterator[tuple[int, str]],
+    line_number: int,
+) -> tuple[str, str, int, int]:
+    """
+    Read a delimited string from where its text starts to its closing delimiter.
+
+    Parameters
+    ----------
+    first_line : str
+        The line the string starts on
+    text_start : int
+        Where the string's text starts in `first_line`, after the delimiter
+    delimiter : str
+        String delimiter
+    numbered_lines : Iterator[tuple[int, str]]
+        The protocol's numbered lines after `first_line`; the string's
+        further lines are taken from it
+    line_number : int
+        Number of `first_line`
+
+    Returns
+    -------
+    tuple[str, str, int, int]
+        The string, the line it ends on, where that line goes on after the
+        closing delimiter, and that line's number
+
+    Raises
+    ------
+    AscconvParseError
+        The string is not closed before the protocol ends
+    """
+    text_parts = []
+    line, search_start, end_line_number = first_line, text_start, line_number
+    close_index = line.find(delimiter, search_start)
+    while close_index == -1:
+        text_parts.append(line[search_start:])
+        next_numbered_line = next(numbered_lines, None)
+        if next_numbered_line is None:
+            raise _invalid_line_error(line_number, first_line, messages.UNCLOSED_STRING)
+        end_line_number, line = next_numbered_line
+        search_start = 0
+        close_index = line.find(delimiter)
+    text_parts.append(line[search_start:close_index])
+    return "\n".join(text_parts), line, close_index + len(delimiter), end_line_number
+
+
+def _read_unmatched_assignment(
+    line: str,
+    line_number: int,
+    delimiter: str,
+    numbered_lines: Iterator[tuple[int, str]],
+) -> tuple[str, _AscconvValue]:
+    """
+    Read an assignment line the whole-line expression did not match.
+
+    That is an assignment whose string spans lines, or a line outside the
+    grammar, for which this finds the problem to report.
+
+    Parameters
+    ----------
+    line : str
+        The line
+    line_number : int
+        Number of the line
+    delimiter : str
+        String delimiter
+    numbered_lines : Iterator[tuple[int, str]]
+        The protocol's numbered lines after `line`, for a string that spans
+        lines
+
+    Returns
+    -------
+    tuple[str, int or float or str]
+        The assignment's path and value
+
+    Raises
+    ------
+    AscconvParseError
+        The line is not an assignment, its value is not a number or a string,
+        a string is not closed, or text follows the value
+    """
+    assignment_start = _ASSIGNMENT_START_RE.match(line)
+    if assignment_start is None:
+        raise _invalid_line_error(line_number, line, messages.NOT_AN_ASSIGNMENT)
+    value_start = assignment_start.end()
+    value: _AscconvValue
+    end_line, end_line_number = line, line_number
+    if line.startswith(delimiter, value_start):
+        text_start = value_start + len(delimiter)
+        value, end_line, value_end, end_line_number = _read_string_spanning_lines(
+            line, text_start, delimiter, numbered_lines, line_number
+        )
+    elif line.startswith(_SINGLE_QUOTE, value_start):
+        close_index = line.find(_SINGLE_QUOTE, value_start + 1)
+        if close_index == -1:
+            raise _invalid_line_error(line_number, line, messages.UNCLOSED_STRING)
+        value, value_end = line[value_start + 1 : close_index], close_index + 1
+    else:
+        number_match = _NUMBER_RE.match(line, value_start)
+        if number_match is None:
+            raise _invalid_line_error(line_number, line, messages.UNEXPECTED_VALUE)
+        value, value_end = _value_from_match(number_match, line, line_number), number_match.end()
+    if _LINE_END_RE.fullmatch(end_line, value_end) is None:
+        raise _invalid_line_error(end_line_number, end_line, messages.TEXT_AFTER_VALUE)
+    return assignment_start["path"], value
+
+
+def _split_lines(content: str) -> list[str]:
+    """
+    Split `content` into lines, ending lines at LF, CRLF and CR as Python's parser did.
+
+    Parameters
+    ----------
+    content : str
+        ASCCONV text
+
+    Returns
+    -------
+    list[str]
+        The lines, without line breaks
+
+    Raises
+    ------
+    AscconvParseError
+        `content` holds a NUL byte
+    """
+    if "\r" in content:
+        content = content.replace("\r\n", "\n").replace("\r", "\n")
+    nul_index = content.find("\x00")
+    if nul_index != -1:
+        line_number = content.count("\n", 0, nul_index) + 1
+        raise AscconvParseError(messages.NUL_BYTE.format(line_number=line_number))
+    return content.split("\n")
 
 
 def parse_ascconv_text(content: str, delimiter: str = '"') -> dict:
@@ -392,38 +855,28 @@ def parse_ascconv_text(content: str, delimiter: str = '"') -> dict:
     Raises
     ------
     AscconvParseError
-        A line of the ASCCONV section could not be parsed, a path is more than
-        :data:`MAX_ASCCONV_PATH_DEPTH` steps deep, or the lists need more than
-        :data:`MAX_ASCCONV_PADDING_ENTRIES` padding entries in all
+        `delimiter` is empty or holds a line break, a line of the ASCCONV
+        section is outside the grammar, a path is more than
+        :data:`MAX_ASCCONV_PATH_DEPTH` steps deep or uses a struct, list or
+        value as another kind of thing, or the lists need more padding than
+        the limits allow
     """
-    # Normalize string start / end markers to something Python understands
-    content = content.replace(delimiter, '"""').replace("\\", "\\\\")
-    # Invalid digit identifiers to list
-    content = TERMINAL_DIGIT_RE.sub(r"\1[\2]\3", content)
-    # Use Python's own parser to parse modified ASCCONV assignments
-    try:
-        tree = ast.parse(content)
-    except SyntaxError as error:
-        message = messages.INVALID_SYNTAX.format(line_number=error.lineno, line=(error.text or "").strip())
-        raise AscconvParseError(message) from error
-    except (ValueError, RecursionError, MemoryError) as error:
-        # Python's parser raises these, naming no line, for a NUL byte (on
-        # Python 3.10) and for nesting too deep for it (which of RecursionError
-        # and MemoryError depends on the Python version and the nesting).
-        error_name = type(error).__name__
-        message = messages.UNPARSABLE_PROTOCOL.format(error_name=error_name, error=error)
-        raise AscconvParseError(message) from error
-
-    prot_dict: dict = {}
-    padding_budget = _PaddingBudget()
-    for stmt in tree.body:
-        if not isinstance(stmt, ast.Assign):
+    if not delimiter or "\n" in delimiter or "\r" in delimiter:
+        raise AscconvParseError(messages.INVALID_DELIMITER)
+    assignment_line_re = _compile_assignment_line_re(delimiter)
+    builder = _ProtocolBuilder()
+    numbered_lines = enumerate(_split_lines(content), start=1)
+    for line_number, line in numbered_lines:
+        line_match = assignment_line_re.fullmatch(line)
+        if line_match is not None:
+            path = line_match["path"]
+            value = _value_from_match(line_match, line, line_number)
+        elif _LINE_END_RE.fullmatch(line):
             continue
-        atoms = assign_to_atoms(stmt)
-        obj_to_index, key = obj_from_atoms(atoms, prot_dict, padding_budget)
-        if obj_to_index is not None and key is not None:  # None if obj_from_atoms rejected atoms.
-            obj_to_index[key] = _get_value(stmt)  # type: ignore[index]
-    return prot_dict
+        else:
+            path, value = _read_unmatched_assignment(line, line_number, delimiter, numbered_lines)
+        builder.assign(path, value, line, line_number)
+    return builder.protocol
 
 
 def parse_ascconv(ascconv_str: str, delimiter: str = '"') -> tuple[dict, dict[str, str]]:
