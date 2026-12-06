@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TERMINAL_DIGIT_PATTERN`, `TERMINAL_DIGIT_RE`, `LITERAL_VALUE_TYPES`, `NUMERIC_VALUE_TYPES` and `NoValue`.
 
 ### Fixed
+- **The NiBabel examples.** The README, `examples/README.md` and `examples/nibabel_integration.py` loaded the DICOM
+  with `nib.load()`, which cannot open a DICOM file. They now read the image through NiBabel's DICOM wrapper.
+- **`examples/README.md`** swapped the image (0029,1010) and series (0029,1020) headers in its tag lists, and three of
+  its snippets used whole tag dicts instead of their values. Its sample outputs are now real output.
+- **`examples/basic_usage_example.py`** looked up image-header tags in the series header, so it printed "Not found"
+  for all of them.
+- The Zenodo and `CITATION.cff` descriptions no longer claim support for type 1 CSA headers, and `SECURITY.md` no
+  longer names numpy as a dependency or claims strict mypy.
 - **Python 3.10 no longer crashes on a deeply nested protocol.** This closes the known limit of 2.3.1: the 260 KB
   header that crashed the Python 3.10 interpreter now raises `AscconvParseError`, as on every other version.
 - A malformed number no longer prints a `SyntaxWarning` on Python 3.12 and later, and a NUL byte in a protocol is
@@ -183,6 +191,12 @@ for idx, (tag_name, tag_data) in enumerate(parsed.items(), 1):
 - Updated README examples to reflect new tag structure without 'index' field
 - Updated test suite to verify tags no longer contain 'index' field
 
+## [1.0.2] - 2025-10-29
+
+### Added
+- `CITATION.cff` and `.zenodo.json`, which give GitHub and Zenodo the citation metadata. The package code is the same
+  as in 1.0.1.
+
 ## [1.0.1] - 2025-10-28
 
 ### Fixed
@@ -281,7 +295,7 @@ This is the first production-ready release of `csa_header`. The package has unde
 - All dependencies up to date
 - Pre-commit hooks include security checks (detect-private-key)
 
-## [0.0.1] - 2023-06-XX
+## 0.0.1 - 2023-06-XX
 
 ### Initial Beta Release
 - Basic CSA header parsing functionality
@@ -353,12 +367,13 @@ Potential features for future releases:
 
 ---
 
+[Unreleased]: https://github.com/open-dicom/csa_header/compare/v2.3.1...HEAD
 [2.3.1]: https://github.com/open-dicom/csa_header/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/open-dicom/csa_header/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/open-dicom/csa_header/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/open-dicom/csa_header/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/open-dicom/csa_header/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/open-dicom/csa_header/compare/v1.0.2...v2.0.0
+[1.0.2]: https://github.com/open-dicom/csa_header/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/open-dicom/csa_header/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/open-dicom/csa_header/compare/v0.0.1...v1.0.0
-[0.0.1]: https://github.com/open-dicom/csa_header/releases/tag/v0.0.1
+[1.0.0]: https://github.com/open-dicom/csa_header/releases/tag/v1.0.0

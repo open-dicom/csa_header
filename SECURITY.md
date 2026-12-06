@@ -71,16 +71,17 @@ When using csa_header:
 2. **Validate input data** - csa_header parses binary CSA headers from DICOM files, which could potentially be malformed or malicious
 3. **Handle exceptions** - wrap csa_header calls in appropriate error handling
 4. **Sanitize outputs** - if displaying parsed CSA data to users, ensure proper sanitization
-5. **Monitor dependencies** - keep numpy and pydicom up to date with their security patches
+5. **Monitor dependencies** - keep pydicom, csa_header's only dependency, up to date with its security patches
 
 ### Security Features
 
 csa_header includes the following security-conscious features:
 
-- **Bounds checking**: The Unpacker class validates buffer bounds to prevent overreach
-- **Type validation**: Strict type checking with mypy in strict mode
+- **Bounds checking**: `CsaHeader` checks each item's length against the size of the header before reading it
+- **Type checking**: mypy checks the package's type hints on every pull request
 - **Error handling**: Comprehensive exception handling for malformed data
-- **No dynamic code execution**: The parser does not use `eval()` or similar functions (except for controlled AST parsing of ASCCONV protocol text)
+- **No dynamic code execution**: The parser does not use `eval()` or similar functions, and reads ASCCONV protocols
+  with its own line-by-line parser rather than Python's
 
 ## Acknowledgments
 
