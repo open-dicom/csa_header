@@ -2,15 +2,12 @@
 Tests for the the Siemens "ASCCONV" parser.
 """
 
-import ast
 from collections import OrderedDict
 
 import pytest
 
 from csa_header.ascii.ascconv import (
     AscconvParseError,
-    assign_to_atoms,
-    obj_from_atoms,
     parse_ascconv,
     parse_ascconv_text,
 )
@@ -87,69 +84,22 @@ sWipMemBlock.alFree[5]	 = 	1
     assert out == {"sWipMemBlock": {"alFree": [2, None, None, None, 1, 1]}}
 
 
-def atom_seq_same(seq1, seq2):
-    """Return whether two atom sequences match; `seq2` gives each atom's AST node class."""
-    if len(seq1) != len(seq2):
-        return False
-    for a1, a2 in zip(seq1, seq2, strict=True):
-        if not isinstance(a1[0], a2[0]) or a1[1] != a2[1] or a1[2] != a2[2]:
-            return False
-    return True
+#: Assignment paths, and the nested dicts and lists each builds.
+ASSIGNMENT_PATHS = {
+    "name": ("foo = 64", {"foo": 64}),
+    "members": ("foo.bar.baz = 64", {"foo": {"bar": {"baz": 64}}}),
+    "list item, then members": ("foo[0].bar.baz = 64", {"foo": [{"bar": {"baz": 64}}]}),
+}
 
 
-def test_assign_to_atoms():
-    assign = ast.parse("foo = 64").body[0]
-    atoms = assign_to_atoms(assign)
-    assert atom_seq_same(atoms, [(ast.Name, int, "foo")])
-    assign = ast.parse("foo.bar.baz = 64").body[0]
-    atoms = assign_to_atoms(assign)
-    assert atom_seq_same(
-        atoms,
-        [
-            (ast.Name, dict, "foo"),
-            (ast.Attribute, dict, "bar"),
-            (ast.Attribute, int, "baz"),
-        ],
-    )
-    assign = ast.parse("foo[0].bar.baz = 64").body[0]
-    atoms = assign_to_atoms(assign)
-    assert atom_seq_same(
-        atoms,
-        [
-            (ast.Name, list, "foo"),
-            (ast.Subscript, dict, 0),
-            (ast.Attribute, dict, "bar"),
-            (ast.Attribute, int, "baz"),
-        ],
-    )
-    # Can set the default type.
-    atoms = assign_to_atoms(assign, default_class=list)
-    assert atom_seq_same(
-        atoms,
-        [
-            (ast.Name, list, "foo"),
-            (ast.Subscript, dict, 0),
-            (ast.Attribute, dict, "bar"),
-            (ast.Attribute, list, "baz"),
-        ],
-    )
-    assign = ast.parse("foo, bar = 1, 2").body[0]
-    with pytest.raises(AscconvParseError):
-        assign_to_atoms(assign)
+@pytest.mark.parametrize(("line", "expected"), ASSIGNMENT_PATHS.values(), ids=ASSIGNMENT_PATHS.keys())
+def test_assignment_path_builds_nested_containers(line, expected):
+    assert parse_ascconv_text(line) == expected
 
 
-def test_parse_attribute_return():
-    in_text = "foo.bar.baz = 64"
-    assign = ast.parse(in_text).body[0]
-    atoms = assign_to_atoms(assign)
-    assert obj_from_atoms(atoms, {}) == ({"baz": 0}, "baz")
-    # Attribute anywhere returns None, None
-    assign = ast.parse("foo.bar.__attribute__ = 64").body[0]
-    atoms = assign_to_atoms(assign)
-    assert obj_from_atoms(atoms, {}) == (None, None)
-    assign = ast.parse("foo.__attribute__.bar = 64").body[0]
-    atoms = assign_to_atoms(assign)
-    assert obj_from_atoms(atoms, {}) == (None, None)
+@pytest.mark.parametrize("line", ["foo.bar.__attribute__ = 64", "foo.__attribute__.bar = 64"])
+def test_attribute_anywhere_in_the_path_drops_the_line(line):
+    assert parse_ascconv_text(line) == {}
 
 
 def test_replace_end_digits():

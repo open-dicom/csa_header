@@ -1,27 +1,32 @@
 """
 Messages for the :mod:`~csa_header.ascii` module.
+
+Messages name the line of the protocol they are about and quote at most the
+start of it: a crafted line can be long enough to make a message unreadable.
 """
 
-AST_N_TARGETS: str = "Invalid number of AST assignment targets! Expected 1, got {n_targets}."
-BAD_ASCCONV_TYPE: str = "Atom {el} has type {maker}, but expecting type {expected_type}"
-UNEXPECTED_LHS: str = (
-    "Line {line_number} of the ASCCONV protocol assigns to an unexpected target ({description}); "
-    "ASCCONV assigns to names, members and list items."
-)
-UNEXPECTED_RHS: str = (
-    "Line {line_number} of the ASCCONV protocol assigns an unexpected value ({description}); "
-    "ASCCONV values are numbers and strings."
-)
-UNEXPECTED_TARGET: str = "Unexpected target {target} in {el}"
-INDEX_GAP_TOO_LARGE: str = (
-    "A list index is more than {max_gap} entries past the end of its list. "
+INVALID_LINE: str = "Line {line_number} of the ASCCONV protocol is not valid ASCCONV ({problem}): {excerpt}"
+
+#: Problems an :data:`INVALID_LINE` message can name.
+NOT_AN_ASSIGNMENT: str = "expected an assignment such as 'sA.alB[0] = 1'"
+KEYWORD_AS_NAME: str = "a name in the path is a Python keyword"
+UNEXPECTED_VALUE: str = "expected a number or a string after '='"
+UNCLOSED_STRING: str = "a string is not closed"
+TEXT_AFTER_VALUE: str = "unexpected text after the value"
+TOO_MANY_DIGITS: str = "a number has too many digits to convert"
+
+NUL_BYTE: str = (
+    "Line {line_number} of the ASCCONV protocol holds a NUL byte. "
     "This indicates a corrupted or crafted ASCCONV protocol."
 )
-INVALID_SYNTAX: str = "Line {line_number} of the ASCCONV protocol is not valid ASCCONV: {line!r}"
-UNEXPECTED_INDEX: str = (
-    "Line {line_number} of the ASCCONV protocol has an unexpected list index ({description}); "
-    "ASCCONV list indices are non-negative integers."
+PATH_CONFLICT: str = (
+    "Line {line_number} of the ASCCONV protocol uses {path} as {used_as}, but an earlier line made it {made}."
 )
+INDEX_GAP_TOO_LARGE: str = (
+    "Line {line_number} of the ASCCONV protocol has a list index more than {max_gap} entries past the end of its "
+    "list. This indicates a corrupted or crafted ASCCONV protocol."
+)
+INVALID_DELIMITER: str = "The ASCCONV string delimiter must be non-empty text without line breaks."
 NO_ASCCONV_SECTION: str = (
     "No ASCCONV section found: no well-formed '### ASCCONV BEGIN ###' line is followed by a '### ASCCONV END ###' line."
 )
@@ -30,10 +35,6 @@ PATH_TOO_DEEP: str = (
     "This indicates a corrupted or crafted ASCCONV protocol."
 )
 PADDING_BUDGET_EXCEEDED: str = (
-    "The ASCCONV protocol's list indices need more than {max_entries} padding entries in all. "
-    "This indicates a corrupted or crafted ASCCONV protocol."
-)
-UNPARSABLE_PROTOCOL: str = (
-    "The ASCCONV protocol could not be parsed ({error_name}: {error}). "
-    "This indicates a corrupted or crafted ASCCONV protocol."
+    "Line {line_number} of the ASCCONV protocol takes the protocol's list padding past {max_entries} entries in "
+    "all. This indicates a corrupted or crafted ASCCONV protocol."
 )
