@@ -11,8 +11,8 @@ authors:
     email: matthew.brett@gmail.com
     orcid: https://orcid.org/0000-0001-5500-2546
 title: "csa_header: Parse CSA header information from Siemens MRI acquisitions"
-version: 2.3.0
-date-released: 2026-12-05
+version: 2.3.1
+date-released: 2026-12-06
 doi: 10.5281/zenodo.17474447
 repository-code: "https://github.com/open-dicom/csa_header"
 url: "https://github.com/open-dicom/csa_header"
