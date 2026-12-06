@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import struct
-from unittest import TestCase
+import sys
+from unittest import TestCase, mock
 
 import pytest
 
@@ -348,18 +349,16 @@ class UnpackerCachingTestCase(TestCase):
         self.assertIn("f", unpacker._cache)
         self.assertIn("h", unpacker._cache)
 
-    def test_cache_performance_benefit(self):
-        """Test that caching provides performance benefit (multiple uses)."""
+    def test_cache_compiles_each_format_once(self):
+        """Test that 100 unpacks with one format compile its Struct only once."""
         buffer = struct.pack("<100i", *range(100))
         unpacker = Unpacker(buffer, endian="<")
 
-        # First call should populate cache
-        for _ in range(100):
-            unpacker = Unpacker(buffer, endian="<")
-            for _i in range(100):
-                unpacker.unpack("i")
-            # Cache should remain size 2 (with endian prefix)
-            self.assertEqual(len(unpacker._cache), 2)
+        with mock.patch("csa_header.unpacker.Struct", wraps=struct.Struct) as struct_class:
+            values = [unpacker.unpack("i")[0] for _ in range(100)]
+
+        self.assertEqual(values, list(range(100)))
+        struct_class.assert_called_once_with("<i")
 
 
 class UnpackerPointerTestCase(TestCase):
@@ -597,19 +596,22 @@ class UnpackerConstantsTestCase(TestCase):
         self.assertEqual(ENDIAN_CODES, "@=<>!")
 
     def test_all_endian_codes_work(self):
-        """Test that all endian codes work in format strings."""
-        buffer = struct.pack("<i", 42)
-        for code in ["<", ">", "@", "=", "!"]:
-            if code in ["<", "="]:
-                # Little-endian compatible
+        """Test that every endian code sets the byte order of format strings without one."""
+        little_endian_42 = b"\x2a\x00\x00\x00"
+        big_endian_42 = b"\x00\x00\x00\x2a"
+        native_42 = little_endian_42 if sys.byteorder == "little" else big_endian_42
+        buffer_by_code = {
+            "<": little_endian_42,
+            ">": big_endian_42,
+            "!": big_endian_42,
+            "=": native_42,
+            "@": native_42,
+        }
+        self.assertEqual(set(buffer_by_code), set(ENDIAN_CODES))
+        for code, buffer in buffer_by_code.items():
+            with self.subTest(code=code):
                 unpacker = Unpacker(buffer, endian=code)
-                try:
-                    result = unpacker.unpack("i")
-                    # Just verify it doesn't crash
-                    self.assertIsNotNone(result)
-                except struct.error:
-                    # Some endian codes might not work with test data
-                    pass
+                self.assertEqual(unpacker.unpack("i"), (42,))
 
 
 class UnpackerDocstringExampleTestCase(TestCase):

@@ -6,6 +6,15 @@ from unittest import mock
 
 import pytest
 
+#: The example file every fetch test asks for.
+EXAMPLE_FILENAME = "mprage_example_anon.dcm"
+
+#: The checksum pooch must verify the example file against.
+EXAMPLE_SHA256 = "sha256:831fa610f8853fbd7f5602e896824480af701dfc7286f9df30d1cc2302c2022e"
+
+#: The Zenodo URL pooch must download the example file from.
+EXAMPLE_URL = "https://zenodo.org/api/records/17482132/files/mprage_example_anon.dcm/content"
+
 
 class TestExamplesModule:
     """Test the examples data fetching module."""
@@ -122,49 +131,42 @@ class TestPoochIntegration:
             assert "Available files:" in str(e)
             assert "list_example_files()" in str(e)
 
-    def test_fetch_example_dicom_creates_cache_dir(self, tmp_path):
-        """Test that fetching creates the cache directory."""
-        from csa_header.examples import fetch_example_dicom
-
-        fake_dicom = tmp_path / "mprage_example_anon.dcm"
-        fake_dicom.write_bytes(b"fake dicom data")
-
-        mock_fetcher = mock.Mock()
-        mock_fetcher.fetch.return_value = str(fake_dicom)
-
-        with mock.patch("csa_header.examples.pooch.create", return_value=mock_fetcher):
-            with mock.patch("csa_header.examples.pooch.os_cache", return_value=str(tmp_path)):
-                result = fetch_example_dicom()
-                assert Path(result).exists()
-
-    def test_fetch_example_dicom_pooch_create_called_correctly(self, tmp_path):
-        """Test that pooch.create is called with correct parameters."""
+    def test_fetch_example_dicom_caches_in_csa_header_dir(self, tmp_path):
+        """Test that the example file is cached in pooch's cache directory for csa_header."""
         import pooch
 
-        from csa_header.examples import REGISTRY, ZENODO_RECORD_ID, fetch_example_dicom
+        from csa_header.examples import fetch_example_dicom
 
-        fake_dicom = tmp_path / "mprage_example_anon.dcm"
-        fake_dicom.write_bytes(b"fake dicom content for test")
+        # pooch.create runs for real; only the cache location and the download are mocked
+        with (
+            mock.patch("pooch.os_cache", return_value=tmp_path) as os_cache,
+            mock.patch.object(pooch.Pooch, "fetch", autospec=True) as fetch,
+        ):
+            fetch_example_dicom()
 
-        # Mock only the parts we need, let pooch.create actually run
-        with mock.patch("pooch.os_cache", return_value=str(tmp_path)):
-            # Mock the download to avoid actual network call
-            with mock.patch("pooch.core.stream_download") as mock_download:
-                # Create the fake file that would be downloaded
-                fake_dicom.parent.mkdir(parents=True, exist_ok=True)
-                fake_dicom.write_bytes(b"fake dicom content for test")
+        os_cache.assert_called_once_with("csa_header")
+        fetcher = fetch.call_args.args[0]
+        assert fetcher.path == tmp_path
 
-                # We can't actually test the download without network, but we can at least
-                # verify the function executes the pooch.create code path
-                try:
-                    # This will try to download, which we've mocked
-                    with mock.patch.object(pooch.core.Pooch, "fetch", return_value=str(fake_dicom)):
-                        result = fetch_example_dicom()
-                        assert result == str(fake_dicom)
-                except Exception:
-                    # If this fails due to download issues, that's OK - we're just
-                    # trying to execute the code path
-                    pass
+    def test_fetch_example_dicom_pooch_create_called_correctly(self, tmp_path):
+        """Test that pooch is set up to download and verify the requested file."""
+        import pooch
+
+        from csa_header.examples import fetch_example_dicom
+
+        downloaded_path = str(tmp_path / EXAMPLE_FILENAME)
+        # pooch.create runs for real; only the cache location and the download are mocked
+        with (
+            mock.patch("pooch.os_cache", return_value=tmp_path),
+            mock.patch.object(pooch.Pooch, "fetch", autospec=True, return_value=downloaded_path) as fetch,
+        ):
+            result = fetch_example_dicom(EXAMPLE_FILENAME)
+
+        assert result == downloaded_path
+        fetcher = fetch.call_args.args[0]
+        fetch.assert_called_once_with(fetcher, EXAMPLE_FILENAME)
+        assert fetcher.registry == {EXAMPLE_FILENAME: EXAMPLE_SHA256}
+        assert fetcher.urls == {EXAMPLE_FILENAME: EXAMPLE_URL}
 
     def test_fetch_example_dicom_with_preexisting_cache(self, tmp_path):
         """Test fetch when file already exists in cache (no download needed)."""
@@ -207,31 +209,21 @@ class TestPoochIntegration:
                     raise
 
 
-# Check if pooch is available for skip condition
-try:
-    import pooch as _pooch_check
-
-    _POOCH_INSTALLED_FOR_TESTS = True
-except ImportError:
-    _POOCH_INSTALLED_FOR_TESTS = False
-
-
-@pytest.mark.skipif(
-    _POOCH_INSTALLED_FOR_TESTS,
-    reason="Pooch is installed - these tests verify behavior without pooch",
-)
 class TestPoochNotAvailable:
-    """Test behavior when pooch is not available."""
+    """Test behavior when pooch is not available.
+
+    These run whether or not pooch is installed: the fixture hides it.
+    """
 
     @pytest.fixture(autouse=True)
     def hide_pooch(self, monkeypatch):
-        """Hide pooch from imports."""
-        # Store original module if it exists
-        self.original_pooch = sys.modules.get("pooch")
+        """Hide pooch from imports, so csa_header.examples is imported again without it."""
+        # Import the module normally first, so that monkeypatch has the
+        # original to put back after the test.
+        import csa_header.examples
 
         # Remove pooch from sys.modules to simulate it not being installed
-        if "pooch" in sys.modules:
-            monkeypatch.delitem(sys.modules, "pooch")
+        monkeypatch.delitem(sys.modules, "pooch", raising=False)
 
         # Mock the import to raise ImportError
         original_import = __import__
@@ -243,15 +235,12 @@ class TestPoochNotAvailable:
 
         monkeypatch.setattr("builtins.__import__", mock_import)
 
-        # Force reimport of examples module to trigger the try/except
-        if "csa_header.examples" in sys.modules:
-            monkeypatch.delitem(sys.modules, "csa_header.examples")
-
-        yield
-
-        # Restore pooch module if it was originally present
-        if self.original_pooch is not None:
-            sys.modules["pooch"] = self.original_pooch
+        # Force reimport of examples module to trigger the try/except. The
+        # package attribute goes too: "from csa_header import examples" would
+        # otherwise return the module imported earlier, with pooch.
+        # monkeypatch puts both back after the test.
+        monkeypatch.delitem(sys.modules, "csa_header.examples")
+        monkeypatch.delattr(csa_header, "examples")
 
     def test_import_without_pooch(self):
         """Test that module imports even without pooch."""

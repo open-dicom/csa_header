@@ -178,9 +178,10 @@ class CsaHeaderValidateCheckBitTestCase(TestCase):
         with self.assertRaises(CsaReadError) as context:
             csa.validate_check_bit(5, 100)
 
-        # Verify error message contains useful information
+        # Verify error message contains useful information. The message also
+        # lists the valid values (77 and 205), so a bare "5" would match those.
         error_msg = str(context.exception)
-        self.assertIn("5", error_msg)  # Tag index
+        self.assertIn("#5", error_msg)  # Tag index
         self.assertIn("100", error_msg)  # Invalid check bit value
 
     def test_validate_check_bit_zero_invalid(self):
@@ -471,7 +472,8 @@ class CsaHeaderParseTagTestCase(TestCase):
             + b"IS\x00\x00"  # VR (4 bytes)
             + struct.pack("<3i", 0, 42, 77)  # SyngoDT, n_items, check_bit (3 ints)
         )
-        item_data = struct.pack("<4i", 42, 4, 0, 0) + b"10\x00\x00"
+        # Type 1 stores an item's length as x0 minus the stored n_items: 46 - 42 = 4
+        item_data = struct.pack("<4i", 46, 4, 0, 0) + b"10\x00\x00"
         # Type 1: No SV10 prefix, starts with n_tags directly
         raw = struct.pack("<2I", 1, 0) + tag_data + item_data + b"\x00" * 100
 
@@ -481,8 +483,10 @@ class CsaHeaderParseTagTestCase(TestCase):
 
         # First tag (index 1 in the code, but we pass 1 as i_tag)
         self.assertIsNone(csa._first_tag_n_items)
-        _ = csa.parse_tag(unpacker, i_tag=1)
+        tag = csa.parse_tag(unpacker, i_tag=1)
         self.assertEqual(csa._first_tag_n_items, 42)
+        # The stored count is already in place when this tag's own items are read
+        self.assertEqual(tag["value"], 10)
 
 
 class CsaHeaderReadTestCase(TestCase):
@@ -560,20 +564,21 @@ class CsaHeaderReadTestCase(TestCase):
         csa = CsaHeader(self.raw_e11)
         result = csa.read()
 
-        # Find a DS or FD tag
-        transmitter_cal = result.get("TransmitterCalibration")
-        if transmitter_cal:
-            self.assertIsInstance(transmitter_cal["value"], float)
+        # A DS tag of the E11 series header
+        transmitter_cal = result["TransmitterCalibration"]
+        self.assertEqual(transmitter_cal["VR"], "DS")
+        self.assertIsInstance(transmitter_cal["value"], float)
+        self.assertEqual(transmitter_cal["value"], 234.491958)
 
     def test_read_parses_string_values(self):
         """Test that string values are parsed correctly."""
         csa = CsaHeader(self.raw_e11)
         result = csa.read()
 
-        # Find a string tag
-        seq_owner = result.get("SequenceFileOwner")
-        if seq_owner:
-            self.assertIsInstance(seq_owner["value"], str)
+        # An SH tag of the E11 series header
+        seq_owner = result["SequenceFileOwner"]
+        self.assertEqual(seq_owner["VR"], "SH")
+        self.assertEqual(seq_owner["value"], "SIEMENS")
 
     def test_read_parses_multi_value_tags(self):
         """Test that tags with multiple values return lists."""
@@ -581,22 +586,18 @@ class CsaHeaderReadTestCase(TestCase):
         result = csa.read()
 
         # TablePositionOrigin has VM=3
-        table_pos = result.get("TablePositionOrigin")
-        if table_pos:
-            self.assertIsInstance(table_pos["value"], list)
-            self.assertEqual(len(table_pos["value"]), 3)
+        table_pos = result["TablePositionOrigin"]
+        self.assertEqual(table_pos["VM"], 3)
+        self.assertEqual(table_pos["value"], [0, 0, -1252])
 
     def test_read_handles_empty_values(self):
-        """Test that tags with no value are handled correctly."""
+        """Test that a tag with no items has the value None."""
         csa = CsaHeader(self.raw_e11)
         result = csa.read()
 
-        # Some tags have None values
-        for _tag_name, tag_data in result.items():
-            if tag_data["value"] is None:
-                # Just verify it doesn't crash
-                self.assertIsNone(tag_data["value"])
-                break
+        # RfPowerErrorIndicator is one of the E11 series header's empty tags
+        self.assertIn("RfPowerErrorIndicator", result)
+        self.assertIsNone(result["RfPowerErrorIndicator"]["value"])
 
 
 class CsaHeaderAscconvTestCase(TestCase):
@@ -675,8 +676,8 @@ class CsaHeaderType1SpecificTestCase(TestCase):
         # Parse first tag to set _first_tag_n_items
         tag = csa.parse_tag(unpacker, i_tag=1)
 
-        # Should successfully parse
-        self.assertIsNotNone(tag)
+        # x0 - n_items = 4 bytes, which hold "42"
+        self.assertEqual(tag["value"], 42)
 
     def test_type1_negative_length_returns_empty_string(self):
         """Test that negative item length in type 1 returns empty string."""
@@ -699,8 +700,8 @@ class CsaHeaderType1SpecificTestCase(TestCase):
         unpacker.unpack("2I")
 
         tag = csa.parse_tag(unpacker, i_tag=1)
-        # Should handle gracefully
-        self.assertIsNotNone(tag)
+        # The first item is cut short, so the tag's single value is ""
+        self.assertEqual(tag["value"], "")
 
 
 class CsaHeaderErrorHandlingTestCase(TestCase):
@@ -723,11 +724,13 @@ class CsaHeaderErrorHandlingTestCase(TestCase):
 
     def test_read_with_invalid_n_tags(self):
         """Test reading header with impossible number of tags."""
-        # Create header claiming 10000 tags but with small size
-        raw = b"SV10\x04\x03\x02\x01" + struct.pack("<2I", 10000, 0) + b"\x00" * 100
+        # Create header claiming 10000 tags but holding one valid, empty tag.
+        # The header must run out at tag #1, not fail earlier on a bad check bit.
+        empty_tag = b"Tag0" + b"\x00" * 60 + struct.pack("<i", 1) + b"IS\x00\x00" + struct.pack("<3i", 0, 0, 77)
+        raw = b"SV10\x04\x03\x02\x01" + struct.pack("<2I", 10000, 0) + empty_tag
         csa = CsaHeader(raw)
 
-        with self.assertRaises(CsaReadError):
+        with self.assertRaisesRegex(CsaReadError, "ends before tag #1 is complete"):
             csa.read()
 
     def test_malformed_tag_name(self):
