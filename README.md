@@ -287,26 +287,27 @@ None
 
 ## Integration with NiBabel
 
-`csa_header` works seamlessly with [NiBabel](https://nipy.org/nibabel/) for comprehensive neuroimaging workflows. The `from_dicom()` method provides a nibabel-style API for extracting CSA headers:
+`csa_header` works seamlessly with [NiBabel](https://nipy.org/nibabel/) for comprehensive neuroimaging workflows. The `from_dicom()` method provides a nibabel-style API for extracting CSA headers.
+
+`nib.load()` cannot open a DICOM file. NiBabel reads one through its DICOM wrapper, which takes the same pydicom
+dataset as `from_dicom()`:
 
 ```python
-import nibabel as nib
 import pydicom
+from nibabel.nicom import dicomwrappers
 from csa_header import CsaHeader
 
-# Load DICOM with both pydicom and NiBabel
 dcm = pydicom.dcmread('scan.dcm')
-nib_img = nib.load('scan.dcm')
 
-# Extract the image CSA header
+# Use NiBabel for the image data and its orientation
+dicom_wrapper = dicomwrappers.wrapper_from_data(dcm)
+data = dicom_wrapper.get_data()
+affine = dicom_wrapper.affine
+
+# Use csa_header for the CSA metadata
 csa_header = CsaHeader.from_dicom(dcm, 'image')
 if csa_header:
     csa_info = csa_header.read()
-
-    # Use NiBabel for image data
-    data = nib_img.get_fdata()
-
-    # Use CSA for metadata
     slice_times = csa_info.get('MosaicRefAcqTimes', {}).get('value') or []
 
     print(f"Image shape: {data.shape}")
@@ -356,7 +357,7 @@ The [examples/](examples/) directory contains comprehensive usage examples:
   - Extract DWI parameters (b-values, gradients)
   - Extract fMRI parameters (slice timing, TR/TE)
   - Parse ASCCONV protocol parameters
-  - Batch processing multiple DICOM files
+  - Functions to reuse for batch processing (see [examples/README.md](examples/README.md#batch-processing))
 
 Run examples:
 ```bash
@@ -422,7 +423,7 @@ hatch run pre-commit install
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for complete development guidelines including:
 - Code style requirements
-- Testing requirements (90%+ coverage)
+- Testing and coverage requirements
 - Commit message conventions
 - Pull request process
 
@@ -432,10 +433,10 @@ If you use `csa_header` in your research, please cite it using the following:
 
 **BibTeX:**
 ```bibtex
-@software{baratz_2025_csa_header,
+@software{baratz_2026_csa_header,
   author       = {Baratz, Zvi and Brett, Matthew},
   title        = {csa_header: Parse CSA header information from Siemens MRI acquisitions},
-  year         = 2025,
+  year         = 2026,
   publisher    = {Zenodo},
   doi          = {10.5281/zenodo.17474447},
   url          = {https://doi.org/10.5281/zenodo.17474447}
@@ -444,7 +445,7 @@ If you use `csa_header` in your research, please cite it using the following:
 
 **APA:**
 ```
-Baratz, Z., & Brett, M. (2025). csa_header: Parse CSA header information from Siemens MRI acquisitions. Zenodo. https://doi.org/10.5281/zenodo.17474447
+Baratz, Z., & Brett, M. (2026). csa_header: Parse CSA header information from Siemens MRI acquisitions. Zenodo. https://doi.org/10.5281/zenodo.17474447
 ```
 
 This DOI covers all versions and always resolves to the latest release. To cite the specific version you used, find its own DOI on the [Zenodo record](https://doi.org/10.5281/zenodo.17474447).

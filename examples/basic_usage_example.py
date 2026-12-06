@@ -130,19 +130,19 @@ def inspect_specific_tags():
     dicom_path = fetch_example_dicom()
     dcm = pydicom.dcmread(dicom_path)
 
-    # Parse CSA Series Header
-    if (0x0029, 0x1020) in dcm:
-        csa = CsaHeader(dcm[(0x0029, 0x1020)].value)
+    # Parse CSA Image Header, which holds the per-image acquisition tags
+    if (0x0029, 0x1010) in dcm:
+        csa = CsaHeader(dcm[(0x0029, 0x1010)].value)
         tags = csa.read()
 
         # Look for specific interesting tags
         interesting_tags = [
-            "EchoTime",
-            "RepetitionTime",
-            "ImagingFrequency",
-            "FlipAngle",
-            "SequenceName",
-            "ProtocolSliceNumber",
+            "AcquisitionMatrixText",
+            "RealDwellTime",
+            "SliceMeasurementDuration",
+            "PhaseEncodingDirectionPositive",
+            "ImaCoilString",
+            "ImaPATModeText",
         ]
 
         print("\nSelected acquisition parameters:")

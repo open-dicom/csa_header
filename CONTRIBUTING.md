@@ -124,7 +124,7 @@ Fixes #456
 
 ## Testing
 
-**All contributions must include appropriate tests.** We maintain 96%+ test coverage.
+**All contributions must include appropriate tests.** Codecov measures coverage at about 97%.
 
 ### Running Tests
 
@@ -173,12 +173,19 @@ class TestNewFeature(unittest.TestCase):
 
 ### Test Coverage Requirements
 
-- New features must have 90%+ test coverage
-- Bug fixes should include regression tests
-- Aim for 100% coverage on critical parsing code
+Codecov reports on every pull request, using the tests run on Python 3.10:
+
+- `codecov/project` compares total coverage with the base branch
+- `codecov/patch` expects the lines you add or change to be covered at least as well as the project as a whole
+
+Bug fixes should include regression tests, and new lines must run on Python 3.10 to count.
 
 Check coverage:
 ```bash
+# Run the tests and print the coverage report
+hatch run test:cov
+
+# Then write the HTML report
 hatch run test:cov-html
 # Open htmlcov/index.html in your browser
 ```
@@ -330,7 +337,8 @@ Use the feature request template and include:
 # Enter development shell
 hatch shell
 
-# Generate coverage report
+# Run the tests with coverage, then write the HTML report
+hatch run test:cov
 hatch run test:cov-html
 
 # Run pre-commit on all files
@@ -378,7 +386,7 @@ csa_header/
 ## Getting Help
 
 - Open an issue on GitHub
-- Check existing issues and discussions
+- Check existing issues
 - Read the documentation in README.md
 - Explore the test suite for usage examples
 

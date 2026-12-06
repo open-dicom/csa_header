@@ -16,9 +16,9 @@ import pydicom
 
 from csa_header import CsaHeader
 
-# Optional: NiBabel for advanced DICOM handling
+# Optional: NiBabel reads the image data of a DICOM through its DICOM wrappers
 try:
-    import nibabel as nib
+    from nibabel.nicom import dicomwrappers
 
     NIBABEL_AVAILABLE = True
 except ImportError:
@@ -223,7 +223,7 @@ def nibabel_workflow_example(dicom_path):
 
     This demonstrates how to:
     1. Extract CSA header information
-    2. Load DICOM with NiBabel
+    2. Read the image data with NiBabel
     3. Combine standard DICOM and CSA information
 
     Parameters
@@ -267,15 +267,17 @@ def nibabel_workflow_example(dicom_path):
         else:
             print(f"{key}: {value}")
 
-    # 4. Load with NiBabel (if it's a valid DICOM image)
+    # 4. Read the image with NiBabel. nib.load() cannot open a DICOM file, but
+    # NiBabel's DICOM wrapper reads the pydicom dataset loaded above.
     try:
         print("\n" + "=" * 70)
         print("NiBabel Image Information:")
         print("=" * 70)
-        nib_img = nib.load(dicom_path)
-        print(f"Shape: {nib_img.shape}")
-        print(f"Data type: {nib_img.get_data_dtype()}")
-        print(f"Affine:\n{nib_img.affine}")
+        dicom_wrapper = dicomwrappers.wrapper_from_data(dcm)
+        image_data = dicom_wrapper.get_data()
+        print(f"Shape: {image_data.shape}")
+        print(f"Data type: {image_data.dtype}")
+        print(f"Affine:\n{dicom_wrapper.affine}")
     except Exception as e:
         print(f"Could not load with NiBabel: {e}")
 

@@ -74,7 +74,7 @@ def fetch_example_dicom(filename="mprage_example_anon.dcm"):
     >>> from csa_header.examples import fetch_example_dicom
     >>> dicom_path = fetch_example_dicom()
     >>> print(dicom_path)
-    /home/user/.cache/pooch/...mprage_example_anon.dcm
+    /home/user/.cache/csa_header/mprage_example_anon.dcm
 
     >>> # Use with pydicom and csa_header
     >>> import pydicom
