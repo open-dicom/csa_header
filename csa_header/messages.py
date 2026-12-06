@@ -36,3 +36,7 @@ TAG_READ_ERROR: str = "Could not read CSA tag {name!r} (#{i_tag}): {error}"
 NON_TEXT_PROTOCOL: str = (
     "CSA tag {name!r} (#{i_tag}) holds {n_values} values, but an ASCCONV protocol is one text value."
 )
+
+NUMERIC_PROTOCOL: str = (
+    "CSA tag {name!r} (#{i_tag}) holds the number {value}, but an ASCCONV protocol is one text value."
+)

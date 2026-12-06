@@ -13,3 +13,18 @@ INDEX_GAP_TOO_LARGE: str = (
 )
 INVALID_SYNTAX: str = "Line {line_number} of the ASCCONV protocol is not valid ASCCONV: {line!r}"
 UNEXPECTED_INDEX: str = "Unexpected list index {index!r}; ASCCONV list indices are non-negative integers."
+NO_ASCCONV_SECTION: str = (
+    "No ASCCONV section found: no well-formed '### ASCCONV BEGIN ###' line is followed by a '### ASCCONV END ###' line."
+)
+PATH_TOO_DEEP: str = (
+    "Line {line_number} of the ASCCONV protocol assigns to a path more than {max_depth} steps deep. "
+    "This indicates a corrupted or crafted ASCCONV protocol."
+)
+PADDING_BUDGET_EXCEEDED: str = (
+    "The ASCCONV protocol's list indices need more than {max_entries} padding entries in all. "
+    "This indicates a corrupted or crafted ASCCONV protocol."
+)
+UNPARSABLE_PROTOCOL: str = (
+    "The ASCCONV protocol could not be parsed ({error_name}: {error}). "
+    "This indicates a corrupted or crafted ASCCONV protocol."
+)

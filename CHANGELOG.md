@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Crafted ASCCONV protocols can no longer hang `CsaHeader.read()`.** 2.2.0 claimed this, but the pattern that found
+  the protocol section could still backtrack exponentially: a 292-byte header kept `read()` busy indefinitely. A
+  protocol with many `### ASCCONV BEGIN` lines and no END line took time that grew with the square of its size, about
+  4 minutes for 1 MiB. The section is now found in linear time.
+- **The ASCCONV memory limit now covers the whole protocol, not each line.** Lines that each stayed under the
+  1024-entry limit could add up: a 255 KiB protocol built a 169 MiB list. A protocol may now pad its lists with at most
+  65,536 entries in all (`MAX_ASCCONV_PADDING_ENTRIES`). Real protocols use at most 81.
+- **Known limit on Python 3.10.** A crafted protocol with one assignment nested about 130,000 levels deep (about
+  260 KB) still crashes the Python 3.10 interpreter with a segmentation fault, which no `except` can catch. Python's own
+  parser overflows the stack before csa_header sees the result. Python 3.11 and later raise `AscconvParseError`
+  instead, so read untrusted files on Python 3.11 or later.
+
+### Fixed
+- **More malformed protocols raise `AscconvParseError`, as 2.2.0 promised.** A BEGIN-line attribute such as `a=bb=c`
+  raised `ValueError`. A path or value nested thousands of levels deep raised `RecursionError` or `MemoryError` on
+  Python 3.11 and later, and a NUL byte in the protocol raised `ValueError` on Python 3.10. An assignment path may now be
+  at most 64 steps deep (`MAX_ASCCONV_PATH_DEPTH`) on every Python version. Real protocols use at most 8.
+- A `MrPhoenixProtocol` tag that holds a number instead of text raises `CsaReadError` instead of `TypeError`.
+
 ## [2.3.0] - 2026-12-05
 
 ### Added
