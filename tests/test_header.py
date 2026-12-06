@@ -290,6 +290,7 @@ class CsaHeaderParseItemsTestCase(TestCase):
 
         result = csa.parse_items(unpacker, n_items=1, vr="US", vm=1)
         self.assertEqual(result, 65000)
+        self.assertIsInstance(result, int)
 
     def test_parse_items_signed_long(self):
         """Test parsing SL (Signed Long) value representation."""
@@ -301,6 +302,7 @@ class CsaHeaderParseItemsTestCase(TestCase):
 
         result = csa.parse_items(unpacker, n_items=1, vr="SL", vm=1)
         self.assertEqual(result, -999999)
+        self.assertIsInstance(result, int)
 
     def test_parse_items_unsigned_long(self):
         """Test parsing UL (Unsigned Long) value representation."""
@@ -312,6 +314,7 @@ class CsaHeaderParseItemsTestCase(TestCase):
 
         result = csa.parse_items(unpacker, n_items=1, vr="UL", vm=1)
         self.assertEqual(result, 4000000)
+        self.assertIsInstance(result, int)
 
     def test_parse_items_unknown_vr_returns_string(self):
         """Test parsing UN (Unknown) or unrecognized VR returns string."""
@@ -360,6 +363,27 @@ class CsaHeaderParseItemsTestCase(TestCase):
         result = csa.parse_items(unpacker, n_items=1, vr="IS", vm=1)
         self.assertIsNone(result)
 
+    def test_parse_items_empty_numeric_item_ends_the_values(self):
+        """Test that a number after an empty item is refused, not moved up to the empty item's place."""
+        item1 = struct.pack("<4i", 4, 4, 0, 0) + b"1\x00\x00\x00"
+        empty_item = struct.pack("<4i", 0, 0, 0, 0)
+        item3 = struct.pack("<4i", 4, 4, 0, 0) + b"3\x00\x00\x00"
+        raw = b"SV10\x04\x03\x02\x01" + item1 + empty_item + item3
+        csa = CsaHeader(raw)
+        unpacker = Unpacker(raw, endian="<", pointer=8)
+
+        with self.assertRaisesRegex(CsaReadError, "Too many items"):
+            csa.parse_items(unpacker, n_items=3, vr="IS", vm=3)
+
+    def test_parse_items_non_ascii_text(self):
+        """Test that text is decoded as latin-1, with and without a null terminator."""
+        for value in (b"\xb5T/m", b"\xb5T/\x00"):
+            with self.subTest(value=value):
+                raw = b"SV10\x04\x03\x02\x01" + struct.pack("<4i", 4, 4, 0, 0) + value
+                unpacker = Unpacker(raw, endian="<", pointer=8)
+                result = CsaHeader(raw).parse_items(unpacker, n_items=1, vr="LO", vm=1)
+                self.assertEqual(result, value.rstrip(b"\x00").decode("latin-1"))
+
     def test_parse_items_vm_zero_uses_n_items(self):
         """Test that when VM=0, n_items is used for value count."""
         value = b"42\x00\x00"
@@ -398,6 +422,19 @@ class CsaHeaderParseItemsTestCase(TestCase):
 
         error_msg = str(context.exception)
         self.assertIn("destination", error_msg.lower())
+
+    def test_parse_items_item_may_end_where_the_header_ends(self):
+        """Test that an item may reach the header's last byte."""
+        raw = b"SV10\x04\x03\x02\x01" + struct.pack("<4i", 4, 4, 0, 0) + b"42\x00\x00"
+        unpacker = Unpacker(raw, endian="<", pointer=8)
+        self.assertEqual(CsaHeader(raw).parse_items(unpacker, n_items=1, vr="IS", vm=1), 42)
+
+    def test_parse_items_item_one_byte_past_the_header_raises_error(self):
+        """Test that an item one byte longer than the header is refused, not read short."""
+        raw = b"SV10\x04\x03\x02\x01" + struct.pack("<4i", 5, 5, 0, 0) + b"42\x00\x00"
+        unpacker = Unpacker(raw, endian="<", pointer=8)
+        with self.assertRaisesRegex(CsaReadError, "beyond the maximal length"):
+            CsaHeader(raw).parse_items(unpacker, n_items=1, vr="IS", vm=1)
 
     def test_parse_items_too_many_items_raises_error(self):
         """Test that more items than expected raises CsaReadError."""
@@ -656,6 +693,15 @@ class CsaHeaderAscconvTestCase(TestCase):
         self.assertIsInstance(ascconv["sProtConsistencyInfo"], dict)
         self.assertIn("tSystemType", ascconv["sProtConsistencyInfo"])
 
+    def test_ascconv_non_ascii_text(self):
+        """Test that a protocol string in a series header is decoded as latin-1."""
+        ascii_name = b'tProtocolName\t = \t""sn""'
+        non_ascii_name = b'tProtocolName\t = \t""\xe4n""'
+        raw = E11_CSA_SERIES_HEADER_INFO.read_bytes()
+        self.assertEqual(raw.count(ascii_name), 1)
+        tags = CsaHeader(raw.replace(ascii_name, non_ascii_name)).read()
+        self.assertEqual(tags["MrPhoenixProtocol"]["value"]["tProtocolName"], "\xe4n")
+
 
 class CsaHeaderUnparsedProtocolTestCase(TestCase):
     """Tests for read(parse_protocol=False), which leaves the ASCCONV protocol as text."""
@@ -877,7 +923,7 @@ class CsaHeaderErrorHandlingTestCase(TestCase):
         result = csa.read()
 
         # Should handle it by treating entire 64 bytes as name
-        self.assertEqual(len(result), 1)
+        self.assertEqual(result, {"A" * 64: {"VR": "IS", "VM": 1, "value": 42}})
 
     def test_malformed_vr(self):
         """Test handling of malformed VR field."""
@@ -889,8 +935,8 @@ class CsaHeaderErrorHandlingTestCase(TestCase):
         csa = CsaHeader(raw)
         result = csa.read()
 
-        # Should parse but with invalid VR
-        self.assertEqual(len(result), 1)
+        # Should parse but with invalid VR, and so keep the value as text
+        self.assertEqual(result, {"Test": {"VR": "\xff\xff", "VM": 1, "value": "42"}})
 
     def test_conversion_error_handling(self):
         """Test that invalid conversions are handled gracefully."""
@@ -980,21 +1026,11 @@ class CsaHeaderIntegrationTestCase(TestCase):
         self.assertGreater(len(result), 50)
 
     def test_multiple_reads_same_result(self):
-        """Test that reading same header multiple times gives same result."""
-        with open(DWI_CSA_IMAGE_HEADER_INFO, "rb") as f:
-            raw = f.read()
-
-        csa = CsaHeader(raw)
-        result1 = csa.read()
-
-        # Read again
-        csa2 = CsaHeader(raw)
-        result2 = csa2.read()
-
-        # Should be identical
-        self.assertEqual(set(result1.keys()), set(result2.keys()))
-        for key in result1.keys():
-            self.assertEqual(result1[key], result2[key])
+        """Test that one CsaHeader can be read more than once, with the same result."""
+        for header_path in (DWI_CSA_IMAGE_HEADER_INFO, E11_CSA_SERIES_HEADER_INFO):
+            with self.subTest(header=header_path.name):
+                csa = CsaHeader(header_path.read_bytes())
+                self.assertEqual(csa.read(), csa.read())
 
     def test_different_headers_different_content(self):
         """Test that different headers produce different results."""

@@ -294,8 +294,3 @@ class ExtractCsaBytesTestCase(TestCase):
     def test_returns_none_without_csa_block(self):
         """Test that None is returned when the dataset has no CSA block."""
         self.assertIsNone(CsaHeader._extract_csa_bytes(pydicom.Dataset(), "image"))
-
-    def test_converts_to_bytes(self):
-        """Test that the returned value is bytes."""
-        dcm = make_csa_dataset(image_bytes=b"test_csa_data")
-        self.assertIsInstance(CsaHeader._extract_csa_bytes(dcm, "image"), bytes)

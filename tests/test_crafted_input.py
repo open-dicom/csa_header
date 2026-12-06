@@ -373,7 +373,7 @@ def test_path_past_depth_limit_raises():
 def test_nul_byte_in_protocol_raises_ascconv_parse_error():
     """A NUL byte in the protocol raises AscconvParseError (ValueError on Python 3.10)."""
     protocol = wrap_in_ascconv_section("lA\t = \t1\x00")
-    with pytest.raises(AscconvParseError):
+    with pytest.raises(AscconvParseError, match="NUL byte"):
         _ = CsaAsciiHeader(protocol).parsed
 
 
