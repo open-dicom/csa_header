@@ -100,7 +100,7 @@ jobs:
         python -m venv "$RUNNER_TEMP/wheel-env"
         "$RUNNER_TEMP/wheel-env/bin/python" -m pip install dist/*.whl
     # -I keeps the checkout off sys.path, so the import can only find the installed wheel.
-    - name: Import csa_header from the wheel and check it ships py.typed
+    - name: Import csa_header from the wheel and check its version and its py.typed
       run: |
         "$RUNNER_TEMP/wheel-env/bin/python" -I - <<'EOF'
         import sys
@@ -114,7 +114,10 @@ jobs:
             sys.exit(f"csa_header was imported from {package_dir}, not from the installed wheel")
         if not (package_dir / "py.typed").is_file():
             sys.exit(f"The installed wheel has no py.typed marker in {package_dir}")
-        print(f"csa_header {version('csa_header')} imported from {package_dir}, with py.typed")
+        installed_version = version("csa_header")
+        if csa_header.__version__ != installed_version:
+            sys.exit(f"csa_header.__version__ is {csa_header.__version__}, but the wheel is {installed_version}")
+        print(f"csa_header {installed_version} imported from {package_dir}, with py.typed")
         EOF
 
   typing:
