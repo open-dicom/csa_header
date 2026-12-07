@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file is little evidence, so please report any type 1 header that fails. Results for type 2 headers are unchanged.
 
 ### Changed
+- **csa_header no longer refuses pydicom 4.0 and later.** The requirement is now `pydicom>=2.2.0`, without an upper bound.
+  Nothing breaks today, but projects that test against pydicom's development version could not have installed csa_header
+  once that version became 4.0. Our own tests now run against it every week, to find a breaking change before its release.
 - The error for data that does not start with `SV10` no longer says that type 1 headers are not supported. It says that the
   data may not be a CSA header, as in Siemens CT files, which keep something else in that element.
 

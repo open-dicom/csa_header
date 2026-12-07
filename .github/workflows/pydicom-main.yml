@@ -1,0 +1,46 @@
+name: pydicom development version
+
+# csa_header sets no upper bound on pydicom, so this looks for a change in pydicom that
+# breaks csa_header before it is released. It runs on a schedule rather than on every pull
+# request: a failure is about pydicom, and should not look like a fault of an unrelated change.
+# GitHub emails a failed scheduled run to whoever last edited the schedule.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - .github/workflows/pydicom-main.yml
+      - pyproject.toml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests with pydicom's main branch
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.x"
+    - name: Install csa_header and the test dependencies
+      run: python -m pip install . pytest "pooch>=1.6.0"
+    - name: Install pydicom from its main branch
+      run: python -m pip install "pydicom @ git+https://github.com/pydicom/pydicom@main"
+    # Fails if pyproject.toml does not accept the pydicom installed above.
+    - name: Check the installed dependencies are compatible
+      run: python -m pip check
+    - name: Show the versions under test
+      run: python -c "import sys, pydicom; print('Python', sys.version); print('pydicom', pydicom.__version__)"
+    - name: Run the tests
+      run: python -m pytest

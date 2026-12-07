@@ -16,7 +16,7 @@ classifiers = [
   "Programming Language :: Python :: Implementation :: CPython",
   "Typing :: Typed",
 ]
-dependencies = ["pydicom>=2.2.0,<4.0"]
+dependencies = ["pydicom>=2.2.0"]
 description = "Parse Siemens CSA header information"
 dynamic = ["version"]
 keywords = ["DICOM", "CSA", "MRI", "Siemens", "metadata"]
