@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`CsaHeader.read(parse_protocol=False)`** leaves the `MrPhoenixProtocol` tag's value as text. One protocol line that
   cannot be parsed makes `read()` fail for the whole series header; with this argument the other tags are returned. What
   `read()` returns by default is unchanged.
+- **`csa_header.__version__`**, which tools that check for a minimum version look for. NiBabel's optional-package
+  helper reported csa_header as missing when asked for one.
+- `AscconvParseError` can be imported from `csa_header`, and the protocol parsers `parse_ascconv` and
+  `parse_ascconv_text` from `csa_header.ascii`.
+- The README's new "Public API" section lists the names that stay stable until the next major version. Everything else
+  may change in a minor release.
+- The package is marked `Typing :: Typed` on PyPI. It has shipped its type hints since 2.2.0.
 
 ### Fixed
 - **Corrupted DICOM elements raise `CsaReadError` from both `from_dicom()` methods**, so a batch job that catches it no

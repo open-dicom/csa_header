@@ -68,6 +68,7 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
   - [Functional MRI (fMRI) Parameters](#functional-mri-fmri-parameters)
   - [Handling Malformed Headers](#handling-malformed-headers)
   - [Reading a Header Without Parsing Its Protocol](#reading-a-header-without-parsing-its-protocol)
+- [Public API](#public-api)
 - [Integration with NiBabel](#integration-with-nibabel)
 - [Examples](#examples)
 - [Tests](#tests)
@@ -275,7 +276,7 @@ Slice times: [0.0, 1380.0, 277.5]... (9 slices)
 ### Handling Malformed Headers
 
 `read()` raises `CsaReadError` for any truncated or corrupted CSA header, and `AscconvParseError`, a subclass, for an
-invalid ASCCONV protocol. One `except CsaReadError` lets a batch job skip such files:
+invalid ASCCONV protocol. Both can be imported from `csa_header`. One `except CsaReadError` lets a batch job skip such files:
 
 ```python
 >>> from csa_header import CsaHeader, CsaReadError
@@ -306,6 +307,34 @@ the protocol as text with `parse_protocol=False`, then parse it on its own:
 >>> print(f"{len(series_header)} tags, protocol parsed: {protocol is not None}")
 79 tags, protocol parsed: True
 ```
+
+## Public API
+
+Other projects can rely on the names below. None of them will be removed, renamed or changed in a way that breaks
+working code before the next major version (3.0).
+
+From `csa_header`:
+
+- `CsaHeader`: create it from a header's bytes or with `from_dicom()`, then call `read()`, or
+  `read(parse_protocol=False)` to leave a series header's protocol as text. The result stays a plain dict that maps each
+  tag's name to a dict with the keys `VR`, `VM` and `value`.
+- `CsaAsciiHeader`: create it from protocol text or with `from_dicom()`, then use `parsed`, `parse()` or `n_slices`.
+- `CsaTag` and `CsaValue`: the types of `read()`'s result, for type checkers.
+- `CsaError`, `CsaReadError` and `AscconvParseError`: each is a subclass of the one before it, and `CsaReadError` stays
+  a `ValueError`.
+- `__version__`: the installed version, as a string.
+
+From `csa_header.ascii`, for protocol text that does not come from a DICOM file:
+
+- `parse_ascconv`: finds the ASCCONV section in a longer text, and returns the parsed protocol and the attributes of
+  the section's BEGIN line.
+- `parse_ascconv_text`: parses the lines of a section, without its BEGIN and END lines.
+- `AscconvParseError` and `CsaAsciiHeader`: the same classes as in `csa_header`.
+
+From `csa_header.examples`: `fetch_example_dicom()`, `list_example_files()` and `get_example_info()`.
+
+Everything else may change in a minor release. That includes other modules, methods and constants, the text of error
+messages, and which malformed headers are refused.
 
 ## Integration with NiBabel
 

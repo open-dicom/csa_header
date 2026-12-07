@@ -7,9 +7,20 @@ see `this
 `NiBabel <https://nipy.org/nibabel/index.html>`_ article.
 """
 
-from csa_header.ascii import CsaAsciiHeader
+from csa_header.__about__ import __version__
+from csa_header.ascii import AscconvParseError, CsaAsciiHeader
 from csa_header.exceptions import CsaError, CsaReadError
 from csa_header.header import CsaHeader
 from csa_header.tags import CsaTag, CsaValue
 
-__all__ = ["CsaAsciiHeader", "CsaError", "CsaHeader", "CsaReadError", "CsaTag", "CsaValue"]
+# The README's "Public API" section promises these names until the next major version.
+__all__ = [
+    "AscconvParseError",
+    "CsaAsciiHeader",
+    "CsaError",
+    "CsaHeader",
+    "CsaReadError",
+    "CsaTag",
+    "CsaValue",
+    "__version__",
+]
