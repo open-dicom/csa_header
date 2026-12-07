@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-07
+
 ### Added
 - **`csa_header.read_protocol(dcm)`** returns the parsed MR protocol of a Siemens DICOM, or `None` if there is none. It
   looks in the series header, then where XA Enhanced files keep the protocol, then where classic XA files do, so you don't
@@ -428,7 +430,8 @@ Potential features for future releases:
 
 ---
 
-[Unreleased]: https://github.com/open-dicom/csa_header/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/open-dicom/csa_header/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/open-dicom/csa_header/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/open-dicom/csa_header/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/open-dicom/csa_header/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/open-dicom/csa_header/compare/v2.3.0...v2.3.1
