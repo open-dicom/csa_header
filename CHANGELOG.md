@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **CSA type 1 headers are read.** These are the headers of older scanners, without the `SV10` prefix. csa_header took an
+  item's length from the wrong field, so it failed on the one real type 1 file we know of, from a Sonata scanner with
+  software version VA15A. It now reads all 21 tags of that file's image header and all 37 of its series header. The rule
+  comes from [nipy/nibabel#1548](https://github.com/nipy/nibabel/pull/1548), and both projects return the same values. One
+  file is little evidence, so please report any type 1 header that fails. Results for type 2 headers are unchanged.
+
+### Changed
+- The error for data that does not start with `SV10` no longer says that type 1 headers are not supported. It says that the
+  data may not be a CSA header, as in Siemens CT files, which keep something else in that element.
+
+### Fixed
+- Calling `read()` twice on one type 1 header could give two different results.
+
 ## [2.5.0] - 2026-12-07
 
 ### Added

@@ -5,6 +5,8 @@ from __future__ import annotations
 import struct
 from unittest import TestCase
 
+import pydicom
+
 from csa_header.ascii import CsaAsciiHeader
 from csa_header.ascii.ascconv import AscconvParseError
 from csa_header.exceptions import CsaReadError
@@ -24,7 +26,7 @@ TEST_RSFMRI_HEADER_SIZE: int = 180076
 TYPE_1_CHECK_BIT: int = 77
 
 #: What a failed read of a header without "SV10" must tell the user.
-TYPE_1_NOT_SUPPORTED_TEXT: str = "CSA type 1 headers are not supported"
+NO_SV10_TEXT: str = "may not be a CSA header"
 
 
 class CsaHeaderInitTestCase(TestCase):
@@ -506,33 +508,6 @@ class CsaHeaderParseTagTestCase(TestCase):
         with self.assertRaises(CsaReadError):
             csa.parse_tag(unpacker, i_tag=0)
 
-    def test_parse_tag_sets_first_tag_n_items_for_type1(self):
-        """Test that parse_tag sets _first_tag_n_items for CSA type 1."""
-        # Type 1 header (no SV10) - starts directly with n_tags prefix
-        # TAG_FORMAT_STRING is "64si4s3i" which unpacks to 6 values
-        tag_name = b"FirstTag" + b"\x00" * 56
-        tag_data = (
-            tag_name  # 64 bytes
-            + struct.pack("<i", 1)  # VM
-            + b"IS\x00\x00"  # VR (4 bytes)
-            + struct.pack("<3i", 0, 42, 77)  # SyngoDT, n_items, check_bit (3 ints)
-        )
-        # Type 1 stores an item's length as x0 minus the stored n_items: 46 - 42 = 4
-        item_data = struct.pack("<4i", 46, 4, 0, 0) + b"10\x00\x00"
-        # Type 1: No SV10 prefix, starts with n_tags directly
-        raw = struct.pack("<2I", 1, 0) + tag_data + item_data + b"\x00" * 100
-
-        csa = CsaHeader(raw)
-        unpacker = Unpacker(raw, endian="<", pointer=0)
-        unpacker.unpack("2I")
-
-        # First tag (index 1 in the code, but we pass 1 as i_tag)
-        self.assertIsNone(csa._first_tag_n_items)
-        tag = csa.parse_tag(unpacker, i_tag=1)
-        self.assertEqual(csa._first_tag_n_items, 42)
-        # The stored count is already in place when this tag's own items are read
-        self.assertEqual(tag["value"], 10)
-
 
 class CsaHeaderReadTestCase(TestCase):
     """Tests for the main read method."""
@@ -751,135 +726,154 @@ class CsaHeaderUnparsedProtocolTestCase(TestCase):
             CsaHeader(truncated).read(parse_protocol=False)
 
 
-class CsaHeaderType1SpecificTestCase(TestCase):
-    """Tests specific to CSA type 1 headers."""
-
-    def test_type1_parse_items_length_calculation(self):
-        """Test CSA type 1 specific length calculation in parse_items."""
-        # Create a type 1 header (no SV10 prefix)
-        # TAG_FORMAT_STRING: "64si4s3i" = 64 bytes name, 1 int VM, 4 bytes VR, 3 ints (SyngoDT, n_items, check_bit)
-        tag_name = b"Tag1" + b"\x00" * 60  # 64 bytes
-        n_items_value = 10
-        tag_data = (
-            tag_name  # 64 bytes
-            + struct.pack("<i", 1)  # VM
-            + b"IS\x00\x00"  # VR (4 bytes)
-            + struct.pack("<3i", 0, n_items_value, 77)  # SyngoDT, n_items, check_bit (3 ints)
-        )
-        # Type 1 uses x0 - _first_tag_n_items for length
-        item_data = struct.pack("<4i", n_items_value + 4, 0, 0, 0) + b"42\x00\x00"
-        # Type 1: No SV10, starts with n_tags directly
-        raw = struct.pack("<2I", 1, 0) + tag_data + item_data + b"\x00" * 100
-
-        csa = CsaHeader(raw)
-        unpacker = Unpacker(raw, endian="<", pointer=0)
-        unpacker.unpack("2I")
-
-        # Parse first tag to set _first_tag_n_items
-        tag = csa.parse_tag(unpacker, i_tag=1)
-
-        # x0 - n_items = 4 bytes, which hold "42"
-        self.assertEqual(tag["value"], 42)
-
-    def test_type1_negative_length_returns_empty_string(self):
-        """Test that negative item length in type 1 returns empty string."""
-        # Create type 1 header with negative length scenario (no SV10 prefix)
-        tag_name = b"Tag1" + b"\x00" * 60
-        n_items_value = 100
-        tag_data = (
-            tag_name  # 64 bytes
-            + struct.pack("<i", 1)  # VM
-            + b"IS\x00\x00"  # VR (4 bytes)
-            + struct.pack("<3i", 0, n_items_value, 77)  # SyngoDT, n_items, check_bit (3 ints)
-        )
-        # x0 < _first_tag_n_items causes negative length
-        item_data = struct.pack("<4i", 50, 0, 0, 0)  # 50 < 100
-        # Type 1: No SV10, starts with n_tags directly
-        raw = struct.pack("<2I", 1, 0) + tag_data + item_data
-
-        csa = CsaHeader(raw)
-        unpacker = Unpacker(raw, endian="<", pointer=0)
-        unpacker.unpack("2I")
-
-        tag = csa.parse_tag(unpacker, i_tag=1)
-        # The first item is cut short, so the tag's single value is ""
-        self.assertEqual(tag["value"], "")
-
-
-def build_csa1_tag(name: bytes, vr: bytes, value: bytes | None) -> bytes:
+def build_csa1_tag(name: bytes, vr: bytes, *values: bytes, vm: int = 1) -> bytes:
     """
-    Build one tag of a CSA type 1 header, with no items or with one.
+    Build one tag of a CSA type 1 header, in the layout of a real one.
 
-    Type 1 stores an item's length as x0 minus the n_items of the header's tag
-    #1. Every header built from these tags gives tag #1 one item, so x0 is the
-    length plus one.
+    That header, from a Sonata scanner, gives each item's length in the first,
+    second and fourth of its four fields. Type 2 headers do the same with the
+    second.
+
+    Parameters
+    ----------
+    name, vr : bytes
+        The tag's name and value representation
+    *values : bytes
+        The value of each item; no values give a tag without items
+    vm : int, default=1
+        Value multiplicity
+
+    Returns
+    -------
+    bytes
+        The encoded tag
     """
-    n_items = 0 if value is None else 1
-    tag_fields = name.ljust(64, b"\x00") + struct.pack("<i", 1) + vr.ljust(4, b"\x00")
-    tag = tag_fields + struct.pack("<3i", 0, n_items, TYPE_1_CHECK_BIT)
-    if value is None:
-        return tag
-    item_len = len(value)
-    padding = b"\x00" * (-item_len % CsaHeader.BYTE_ALIGNMENT)
-    item_prefix = struct.pack("<4i", item_len + 1, item_len, TYPE_1_CHECK_BIT, item_len)
-    return tag + item_prefix + value + padding
+    tag_fields = name.ljust(64, b"\x00") + struct.pack("<i", vm) + vr.ljust(4, b"\x00")
+    tag = tag_fields + struct.pack("<3i", 0, len(values), TYPE_1_CHECK_BIT)
+    for value in values:
+        item_len = len(value)
+        padding = b"\x00" * (-item_len % CsaHeader.BYTE_ALIGNMENT)
+        tag += struct.pack("<4i", item_len, item_len, TYPE_1_CHECK_BIT, item_len) + value + padding
+    return tag
 
 
 def build_csa1_header(*tags: bytes) -> bytes:
     """Join tags into a CSA type 1 header, which has no "SV10" prefix."""
-    return struct.pack("<2I", len(tags), 0) + b"".join(tags)
+    return struct.pack("<2I", len(tags), TYPE_1_CHECK_BIT) + b"".join(tags)
+
+
+class CsaHeaderType1ReadTestCase(TestCase):
+    """Tests that CSA type 1 headers are read."""
+
+    def test_reads_items_of_every_length(self):
+        """Test that the reader finds the next tag after a value of any length, padded or not."""
+        values = {f"Tag{length}".encode(): b"x" * length for length in range(1, 2 * CsaHeader.BYTE_ALIGNMENT + 1)}
+        raw = build_csa1_header(*(build_csa1_tag(name, b"LO", value) for name, value in values.items()))
+
+        result = CsaHeader(raw).read()
+
+        self.assertEqual(
+            {name: tag["value"] for name, tag in result.items()},
+            {name.decode(): value.decode() for name, value in values.items()},
+        )
+
+    def test_item_lengths_do_not_depend_on_other_tags(self):
+        """Test that the item count of the second tag, or of any other, does not shift the lengths."""
+        raw = build_csa1_header(
+            build_csa1_tag(b"ImageOrientationPatient", b"DS", b"1", b"0", b"0.5", vm=3),
+            build_csa1_tag(b"SlicePosition", b"DS", b"-10.25", b"20", vm=2),
+            build_csa1_tag(b"NoItems", b"IS"),
+            build_csa1_tag(b"EchoColumnPosition", b"IS", b"64"),
+        )
+
+        result = CsaHeader(raw).read()
+
+        self.assertEqual(result["ImageOrientationPatient"], {"VR": "DS", "VM": 3, "value": [1.0, 0.0, 0.5]})
+        self.assertEqual(result["SlicePosition"], {"VR": "DS", "VM": 2, "value": [-10.25, 20.0]})
+        self.assertEqual(result["NoItems"], {"VR": "IS", "VM": 1, "value": None})
+        self.assertEqual(result["EchoColumnPosition"], {"VR": "IS", "VM": 1, "value": 64})
+
+    def test_reads_a_header_with_one_tag(self):
+        """Test that the first tag's items are read, even with no second tag."""
+        raw = build_csa1_header(build_csa1_tag(b"EchoLinePosition", b"IS", b"64"))
+        self.assertEqual(CsaHeader(raw).read()["EchoLinePosition"]["value"], 64)
+
+    def test_reading_twice_gives_the_same_result(self):
+        """Test that a read leaves nothing behind that changes the next one."""
+        csa_header = CsaHeader(
+            build_csa1_header(
+                build_csa1_tag(b"EchoLinePosition", b"IS", b"64"),
+                build_csa1_tag(b"EchoColumnPosition", b"IS", b"32"),
+            )
+        )
+        self.assertEqual(csa_header.read(), csa_header.read())
+
+    def test_parses_the_protocol(self):
+        """Test that a type 1 header's MrPhoenixProtocol is parsed as a type 2 header's is."""
+        protocol = b"### ASCCONV BEGIN ###\nsSliceArray.lSize = 3\n### ASCCONV END ###"
+        raw = build_csa1_header(
+            build_csa1_tag(b"EchoLinePosition", b"IS", b"64"),
+            build_csa1_tag(b"MrPhoenixProtocol", b"UN", protocol),
+        )
+        self.assertEqual(CsaHeader(raw).read()["MrPhoenixProtocol"]["value"], {"sSliceArray": {"lSize": 3}})
+
+    def test_from_dicom_finds_type1_headers(self):
+        """Test that a type 1 header in a CSA block is found and read."""
+        dataset = pydicom.Dataset()
+        csa_block = dataset.private_block(0x0029, "SIEMENS CSA HEADER", create=True)
+        csa_block.add_new(0x10, "OB", build_csa1_header(build_csa1_tag(b"EchoLinePosition", b"IS", b"64")))
+        self.assertEqual(CsaHeader.from_dicom(dataset, "image").read()["EchoLinePosition"]["value"], 64)
 
 
 class CsaHeaderType1ReadErrorTestCase(TestCase):
-    """Tests that a failed read of a header without "SV10" says type 1 is not supported."""
+    """Tests that a header without "SV10" that cannot be read raises, and says what it may be."""
 
-    def test_failed_type1_read_says_type1_is_not_supported(self):
-        """Test that a well-formed type 1 header that fails to read names type 1."""
-        # Tag #0's item is skipped without its value, so tag #1 is read 4 bytes early
-        raw = build_csa1_header(
-            build_csa1_tag(b"EchoLinePosition", b"IS", b"64"),
-            build_csa1_tag(b"EchoColumnPosition", b"IS", b"64"),
-        )
+    def test_item_past_the_end_raises(self):
+        """Test that an item longer than the rest of the header is refused, not cut short."""
+        raw = build_csa1_header(build_csa1_tag(b"EchoLinePosition", b"LO", b"x" * 64))[:-32]
+        with self.assertRaisesRegex(CsaReadError, "beyond the maximal length"):
+            CsaHeader(raw).read()
+
+    def test_negative_item_length_raises(self):
+        """Test that a negative item length is refused, so it cannot move the reader backwards."""
+        negative_length_item = struct.pack("<4i", -16, -16, TYPE_1_CHECK_BIT, -16)
+        item_of_one_byte = struct.pack("<4i", 1, 1, TYPE_1_CHECK_BIT, 1)
+        raw = build_csa1_header(build_csa1_tag(b"EchoLinePosition", b"IS", b"6"))
+        raw = raw.replace(item_of_one_byte, negative_length_item)
+        with self.assertRaisesRegex(CsaReadError, "is negative"):
+            CsaHeader(raw).read()
+
+    def test_failed_read_without_sv10_says_it_may_not_be_a_csa_header(self):
+        """Test the hint on an element that is not a CSA header, as in Siemens CT files."""
+        raw = struct.pack("<2H2sH", 0, 4, b"LT", 16) + b"5\x000\x00" * 64
 
         with self.assertRaises(CsaReadError) as context:
             CsaHeader(raw).read()
 
         error_message = str(context.exception)
         self.assertIn("invalid check bit", error_message)
-        self.assertIn(TYPE_1_NOT_SUPPORTED_TEXT, error_message)
+        self.assertIn(NO_SV10_TEXT, error_message)
 
-    def test_failed_type1_protocol_read_stays_an_ascconv_parse_error(self):
-        """Test that a type 1 protocol error keeps its class when the hint is added."""
+    def test_failed_protocol_read_without_sv10_has_no_hint(self):
+        """Test that a protocol error does not question the header, whose tags were read."""
         raw = build_csa1_header(
-            build_csa1_tag(b"EchoLinePosition", b"IS", None),
-            build_csa1_tag(b"MrPhoenixProtocol", b"ST", b"not a protocol"),
+            build_csa1_tag(b"EchoLinePosition", b"IS", b"64"),
+            build_csa1_tag(b"MrPhoenixProtocol", b"UN", b"not a protocol"),
         )
 
         with self.assertRaises(AscconvParseError) as context:
             CsaHeader(raw).read()
 
-        self.assertIn(TYPE_1_NOT_SUPPORTED_TEXT, str(context.exception))
+        self.assertNotIn(NO_SV10_TEXT, str(context.exception))
 
-    def test_failed_type2_read_does_not_mention_type1(self):
-        """Test that a header that starts with "SV10" fails without the type 1 hint."""
+    def test_failed_type2_read_has_no_hint(self):
+        """Test that a header that starts with "SV10" fails without the hint."""
         raw = b"SV10\x04\x03\x02\x01" + struct.pack("<2I", 1, 0) + b"\x00" * 100
 
         with self.assertRaises(CsaReadError) as context:
             CsaHeader(raw).read()
 
-        self.assertNotIn("type 1", str(context.exception))
-
-    def test_readable_type1_header_is_still_read(self):
-        """Test that a type 1 header that parses is read, not refused up front."""
-        raw = build_csa1_header(
-            build_csa1_tag(b"EchoLinePosition", b"IS", None),
-            build_csa1_tag(b"EchoColumnPosition", b"IS", b"64"),
-        )
-
-        result = CsaHeader(raw).read()
-
-        self.assertIsNone(result["EchoLinePosition"]["value"])
-        self.assertEqual(result["EchoColumnPosition"]["value"], 64)
+        self.assertNotIn(NO_SV10_TEXT, str(context.exception))
 
 
 class CsaHeaderErrorHandlingTestCase(TestCase):

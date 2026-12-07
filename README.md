@@ -41,8 +41,8 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
 ## Features
 
 - **Fast and Lightweight**: A single dependency (pydicom)
-- **Comprehensive Parsing**: Reads CSA type 2 headers (the `SV10` format of syngo MR VB and later). The older type 1
-  format is not supported
+- **Comprehensive Parsing**: Reads CSA type 2 headers (the `SV10` format) and the older type 1 format. Type 1 support
+  rests on one real file, so please [report](https://github.com/open-dicom/csa_header/issues) any that fails
 - **XA Enhanced Support**: Reads the MR protocol of syngo MR XA30, XA60 and later Enhanced DICOMs
 - **ASCCONV Support**: Automatic parsing of embedded ASCCONV protocol parameters
 - **Typed**: Ships its type hints (`py.typed`), and `read()` returns `dict[str, CsaTag]`
