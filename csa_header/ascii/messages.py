@@ -44,6 +44,6 @@ UNDECODABLE_PROTOCOL_SEQUENCE: str = (
     "This indicates a corrupted or crafted file."
 )
 NON_TEXT_PROTOCOL: str = (
-    "The MR protocol element of the XA Enhanced DICOM holds a value of type {type_name}, but a protocol is text. "
+    "The MR protocol element of the XA DICOM holds a value of type {type_name}, but a protocol is text. "
     "This indicates a corrupted or crafted file."
 )

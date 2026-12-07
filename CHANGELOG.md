@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`csa_header.read_protocol(dcm)`** returns the parsed MR protocol of a Siemens DICOM, or `None` if there is none. It
+  looks in the series header, then where XA Enhanced files keep the protocol, then where classic XA files do, so you don't
+  need to know which format a file has.
+- **Classic XA files are supported**, through `read_protocol()`. These are XA files that were not exported as Enhanced.
+  They have no CSA headers and no shared functional groups, so neither `from_dicom()` method finds anything in them.
+- **`read_protocol()` also reads the `MrProtocol` tag**, where syngo MR VA and early VB versions keep the protocol in the
+  series header. `CsaHeader.read()` still returns that tag's value as text.
+
+What `CsaHeader.read()` and both `from_dicom()` methods return is unchanged.
+
 ## [2.5.0] - 2026-12-07
 
 ### Added
