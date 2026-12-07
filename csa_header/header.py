@@ -5,12 +5,13 @@ from __future__ import annotations
 import struct
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
-from csa_header.ascii import CsaAsciiHeader
+from csa_header.ascii import AscconvParseError, CsaAsciiHeader
 from csa_header.exceptions import CsaReadError
 from csa_header.messages import (
     INVALID_CHECK_BIT,
     INVALID_ITEM_VALUE,
     NEGATIVE_ITEM_LENGTH,
+    NO_TYPE_2_IDENTIFIER,
     NON_BYTES_HEADER,
     NON_TEXT_PROTOCOL,
     NUMERIC_PROTOCOL,
@@ -18,7 +19,6 @@ from csa_header.messages import (
     TAG_READ_ERROR,
     TOO_MANY_ITEMS,
     TRUNCATED_HEADER,
-    TYPE_1_NOT_SUPPORTED,
 )
 from csa_header.tags import CsaTag
 from csa_header.unpacker import Unpacker
@@ -42,7 +42,7 @@ class CsaHeader:
        https://github.com/icometrix/dicom2nifti/blob/6722420a7673d36437e4358ce3cb2a7c77c91820/dicom2nifti/convert_siemens.py#L342
     """
 
-    __slots__ = ("_csa_type", "_first_tag_n_items", "header_size", "raw")
+    __slots__ = ("_csa_type", "header_size", "raw")
 
     CSA_TYPE_1: int = 1
     CSA_TYPE_2: int = 2
@@ -62,7 +62,8 @@ class CsaHeader:
     #: Number of tags unpacking format characters (2 unsigned integers).
     PREFIX_FORMAT: str = "2I"
 
-    #: Item value unpacking format characters (4 integers).
+    #: Item value unpacking format characters (4 integers). The second is the
+    #: length of the item's value, in type 1 and type 2 headers alike.
     ITEM_FORMAT: str = "4i"
 
     #: Valid values for the CSA element's check bit.
@@ -98,8 +99,6 @@ class CsaHeader:
         """
         self.raw = raw
         self.header_size = len(self.raw)
-        # Initialize CSA type 1 length fix
-        self._first_tag_n_items: int | None = None
         # Cache CSA type at initialization - it never changes for an instance
         self._csa_type = self.check_csa_type()
 
@@ -149,57 +148,22 @@ class CsaHeader:
             )
             raise CsaReadError(message)
 
-    def _parse_csa1_item_length(self, unpacker: Unpacker, x0: int) -> tuple[int, bool]:
+    def _validate_item_length(self, unpacker: Unpacker, item_len: int) -> None:
         """
-        Calculate item length for CSA Type 1 headers.
+        Check that an item's value lies between the reader's position and the header's end.
 
         Parameters
         ----------
         unpacker : Unpacker
-            Stream-like header reader
-        x0 : int
-            First value from ITEM_FORMAT unpacking
-
-        Returns
-        -------
-        tuple[int, bool]
-            Item length and whether to break parsing (invalid length)
-        """
-        # For CSA Type 1, _first_tag_n_items is the item count of tag 1, the second
-        # tag, as in nibabel. It is still None while tag 0 is parsed, so tag 0's
-        # items are not read.
-        if self._first_tag_n_items is None:
-            return 0, True  # Invalid state, break parsing
-
-        item_len = x0 - self._first_tag_n_items
-        destination = unpacker.pointer + item_len
-        negative_length = item_len < 0
-        overreach = destination > self.header_size
-        should_break = negative_length or overreach
-        return item_len, should_break
-
-    def _parse_csa2_item_length(self, unpacker: Unpacker, x1: int) -> int:
-        """
-        Calculate item length for CSA Type 2 headers.
-
-        Parameters
-        ----------
-        unpacker : Unpacker
-            Stream-like header reader
-        x1 : int
-            Second value from ITEM_FORMAT unpacking
-
-        Returns
-        -------
-        int
-            Item length
+            Stream-like header reader, positioned at the start of the value
+        item_len : int
+            Length the item declares for its value
 
         Raises
         ------
         CsaReadError
             If the item length is negative, or reading would exceed header size
         """
-        item_len = x1
         # A negative length would move the reader backwards, so a crafted
         # header could make it re-read the same item up to 2**31 times.
         if item_len < 0:
@@ -211,7 +175,6 @@ class CsaHeader:
                 destination=destination, max_length=self.header_size, pointer=unpacker.pointer
             )
             raise CsaReadError(message)
-        return item_len
 
     def parse_items(self, unpacker: Unpacker, n_items: int, vr: str, vm: int) -> Any:
         """
@@ -242,22 +205,12 @@ class CsaHeader:
         n_values = vm or n_items
         converter = VR_TO_TYPE.get(vr)
         items: list[Any] = []
-        # Cache frequently accessed attributes to avoid repeated lookups in loop
-        csa_type = self.csa_type
+        # Cache a frequently accessed attribute to avoid repeated lookups in the loop
         byte_alignment = self.BYTE_ALIGNMENT
 
         for i_item in range(n_items):
-            x0, x1, _, _ = unpacker.unpack(self.ITEM_FORMAT)
-
-            # Calculate item length based on CSA type
-            if csa_type == 1:
-                item_len, should_break = self._parse_csa1_item_length(unpacker, x0)
-                if should_break:
-                    if i_item < vm:
-                        items.append("")
-                    break
-            else:  # CSA Type 2
-                item_len = self._parse_csa2_item_length(unpacker, x1)
+            _, item_len, _, _ = unpacker.unpack(self.ITEM_FORMAT)
+            self._validate_item_length(unpacker, item_len)
 
             if i_item >= n_values:
                 if item_len != 0:
@@ -331,9 +284,6 @@ class CsaHeader:
             "VR": vr,
             "VM": vm,
         }
-        # CSA1-specific length modifier
-        if i_tag == 1:
-            self._first_tag_n_items = n_items
         try:
             tag["value"] = self.parse_items(unpacker, n_items, vr, vm)
         except CsaReadError as error:
@@ -422,21 +372,20 @@ class CsaHeader:
         CsaReadError
             The header is truncated or malformed. Its ASCCONV protocol raises
             :class:`~csa_header.ascii.ascconv.AscconvParseError`, a subclass.
-            If the header does not start with ``SV10``, the message adds that
-            CSA type 1 headers are not supported.
+            If a header that does not start with ``SV10`` cannot be read, the
+            message adds that it may not be a CSA header.
         """
         unpacker = Unpacker(self.raw, endian=self.ENDIAN)
         self.skip_prefix(unpacker)
         try:
             return self._read_tags(unpacker, parse_protocol=parse_protocol)
         except CsaReadError as error:
-            if self.is_type_2:
+            # An invalid protocol says nothing against the header, whose tags were read up to it.
+            if self.is_type_2 or isinstance(error, AscconvParseError):
                 raise
-            # A header without "SV10" is read as type 1, which is not supported.
-            # Only a failed read says so: a type 1 header that parses is still read.
-            message = TYPE_1_NOT_SUPPORTED.format(error=error)
-            # Keep the subclass, such as AscconvParseError, so code that catches it still does
-            raise type(error)(message) from error
+            # Type 1 headers have no identifier, so anything without "SV10" is read as one.
+            message = NO_TYPE_2_IDENTIFIER.format(error=error)
+            raise CsaReadError(message) from error
 
     def _read_tags(self, unpacker: Unpacker, *, parse_protocol: bool) -> dict[str, CsaTag]:
         """

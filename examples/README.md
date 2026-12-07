@@ -245,7 +245,7 @@ for dcm_file in dicom_dir.glob('*.dcm'):
        print("No b-value found (not a DWI scan)")
    ```
 
-3. **Check CSA header type**: CSA headers come in type 1 and type 2 formats. csa_header reads type 2 only
+3. **Check CSA header type**: CSA headers come in type 1 and type 2 formats. csa_header reads both
    ```python
    csa = CsaHeader(data)
    print(f"CSA Type: {csa.csa_type}")

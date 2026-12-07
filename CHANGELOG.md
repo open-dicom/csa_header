@@ -12,11 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   looks in the series header, then where XA Enhanced files keep the protocol, then where classic XA files do, so you don't
   need to know which format a file has.
 - **Classic XA files are supported**, through `read_protocol()`. These are XA files that were not exported as Enhanced.
-  They have no CSA headers and no shared functional groups, so neither `from_dicom()` method finds anything in them.
+  They have no CSA headers and no shared functional groups, so both `from_dicom()` methods still return `None` for them.
 - **`read_protocol()` also reads the `MrProtocol` tag**, where syngo MR VA and early VB versions keep the protocol in the
   series header. `CsaHeader.read()` still returns that tag's value as text.
+- **CSA type 1 headers are read.** These are the headers of older scanners, without the `SV10` prefix. csa_header took an
+  item's length from the wrong field, so it failed on the one real type 1 file we know of, from a Sonata scanner with
+  software version VA15A. It now reads all 21 tags of that file's image header and all 37 of its series header. The rule
+  comes from [nipy/nibabel#1548](https://github.com/nipy/nibabel/pull/1548), and both projects return the same values. One
+  file is little evidence, so please report any type 1 header that fails. Results for type 2 headers are unchanged.
 
-What `CsaHeader.read()` and both `from_dicom()` methods return is unchanged.
+### Changed
+- The error for data that does not start with `SV10` no longer says that type 1 headers are not supported. It says that the
+  data may not be a CSA header, as in Siemens CT files, which keep something else in that element.
+
+### Fixed
+- Calling `read()` twice on one type 1 header could give two different results.
 
 ## [2.5.0] - 2026-12-07
 

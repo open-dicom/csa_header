@@ -24,7 +24,7 @@ keywords:
   - Siemens
   - metadata
   - neuroimaging
-abstract: "A Python library for parsing Siemens CSA header information from MRI acquisitions. It reads type 2 CSA headers (syngo MR VB and later) and the ASCCONV protocol embedded in them, and the MR protocol of syngo MR XA DICOMs, both Enhanced and classic."
+abstract: "A Python library for parsing Siemens CSA header information from MRI acquisitions. It reads CSA headers of both types and the ASCCONV protocol embedded in them, and the MR protocol of syngo MR XA DICOMs, both Enhanced and classic."
 references:
   - type: software
     title: "NiBabel: Access a cacophony of neuro-imaging file formats"
