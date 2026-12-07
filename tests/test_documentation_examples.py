@@ -249,18 +249,7 @@ class TestExampleDataIntegration(TestCase):
 
 
 class TestXAEnhancedExample(TestCase):
-    """Validate the README "Working with XA Enhanced DICOMs" examples."""
-
-    @staticmethod
-    def read_protocol(dcm):
-        """Return the parsed MR protocol of a Siemens DICOM, or None (as in the README)."""
-        from csa_header import CsaAsciiHeader, CsaHeader
-
-        series_header = CsaHeader.from_dicom(dcm, "series")
-        if series_header is not None:
-            return series_header.read().get("MrPhoenixProtocol", {}).get("value")
-        protocol_header = CsaAsciiHeader.from_dicom(dcm)
-        return protocol_header.parsed if protocol_header is not None else None
+    """Validate the README "Working with XA Enhanced DICOMs" example."""
 
     @pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
     def test_xa_enhanced_protocol(self):
@@ -274,16 +263,6 @@ class TestXAEnhancedExample(TestCase):
         protocol = CsaAsciiHeader.from_dicom(dcm).parsed
         self.assertEqual(protocol["tProtocolName"], "localizer")
         self.assertEqual(protocol["sSliceArray"]["lSize"], 13)
-        self.assertEqual(self.read_protocol(dcm), protocol)
-
-    @pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
-    def test_read_protocol_on_v_series_example(self):
-        """Test that the README's read_protocol() also reads the V-series example DICOM."""
-        from tests.fixtures import fetch_example_dicom_or_skip
-
-        protocol = self.read_protocol(pydicom.dcmread(fetch_example_dicom_or_skip()))
-        self.assertIsInstance(protocol, dict)
-        self.assertIn("sSliceArray", protocol)
 
 
 #: The README, whose "Advanced Usage" snippets these tests run as written.
@@ -342,17 +321,39 @@ def build_siemens_dataset() -> pydicom.Dataset:
     return dataset
 
 
-@pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
-@pytest.mark.parametrize("heading", ADVANCED_USAGE_SECTIONS)
-def test_advanced_usage_snippet_runs_as_written(heading: str):
-    """Each "Advanced Usage" snippet runs unchanged and prints exactly what the README shows."""
+def check_readme_snippet(heading: str, dataset: pydicom.Dataset) -> None:
+    """
+    Run the first snippet under a README heading, and check it prints what the README shows.
+
+    Parameters
+    ----------
+    heading : str
+        Text of the snippet's level-3 heading, without the leading ``###``
+    dataset : pydicom.Dataset
+        The dataset the snippet uses as ``dcm``
+    """
     from csa_header import CsaHeader
 
     snippet = get_readme_python_block(heading)
-    namespace = {"dcm": build_siemens_dataset(), "CsaHeader": CsaHeader}
+    namespace = {"dcm": dataset, "CsaHeader": CsaHeader}
     doctest_case = doctest.DocTestParser().get_doctest(snippet, namespace, heading, str(README_PATH), 0)
     failure_reports: list[str] = []
     runner = doctest.DocTestRunner(verbose=False)
     runner.run(doctest_case, out=failure_reports.append)
     assert doctest_case.examples, f"No examples found under {heading!r}"
     assert runner.failures == 0, "".join(failure_reports)
+
+
+@pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
+@pytest.mark.parametrize("heading", ADVANCED_USAGE_SECTIONS)
+def test_advanced_usage_snippet_runs_as_written(heading: str):
+    """Each "Advanced Usage" snippet runs unchanged and prints exactly what the README shows."""
+    check_readme_snippet(heading, build_siemens_dataset())
+
+
+@pytest.mark.skipif(not PYDICOM_AVAILABLE, reason="Requires pydicom")
+def test_read_protocol_snippet_runs_as_written():
+    """The "Reading the MR Protocol" snippet runs unchanged on the XA60 fixture, which its output comes from."""
+    from tests.fixtures import XA60_SAMPLE_DICOM
+
+    check_readme_snippet("Reading the MR Protocol", pydicom.dcmread(XA60_SAMPLE_DICOM))
