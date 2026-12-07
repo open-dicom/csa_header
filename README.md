@@ -41,9 +41,10 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
 ## Features
 
 - **Fast and Lightweight**: A single dependency (pydicom)
-- **Comprehensive Parsing**: Reads CSA type 2 headers (the `SV10` format of syngo MR VB and later). The older type 1
-  format is not supported
-- **XA Enhanced Support**: Reads the MR protocol of syngo MR XA30, XA60 and later Enhanced DICOMs
+- **Comprehensive Parsing**: Reads CSA type 2 headers (the `SV10` format) and the older type 1 format. Type 1 support
+  rests on one real file, so please [report](https://github.com/open-dicom/csa_header/issues) any that fails
+- **XA Support**: Reads the MR protocol of syngo MR XA DICOMs, both Enhanced and classic
+- **One Call for the Protocol**: `read_protocol()` finds the MR protocol in every supported format
 - **ASCCONV Support**: Automatic parsing of embedded ASCCONV protocol parameters
 - **Typed**: Ships its type hints (`py.typed`), and `read()` returns `dict[str, CsaTag]`
 - **Well-Tested**: Tested on Linux, macOS and Windows with every supported Python version
@@ -52,10 +53,14 @@ The _CSA Image Header Info_ and _CSA Series Header Info_ elements contain encode
 
 ### Supported DICOM Formats
 
+`read_protocol()` reads the MR protocol of all of these:
+
 - **Siemens V-series DICOMs** (such as syngo MR E11): binary CSA headers, usually in `(0029,1010)` and `(0029,1020)`.
-  Read them with `CsaHeader`.
+  Read their tags with `CsaHeader`.
 - **Siemens XA Enhanced DICOMs** (syngo MR XA30, XA60 and later): no CSA headers. The MR protocol is XProtocol text
-  in `SharedFunctionalGroupsSequence`. Read it with `CsaAsciiHeader.from_dicom()`.
+  in `SharedFunctionalGroupsSequence`.
+- **Siemens classic XA DICOMs** (XA files that were not exported as Enhanced, such as syngo MR XA30 and XA51): no CSA
+  headers. The MR protocol is XProtocol text at the top level of the file, usually in `(0021,1019)`.
 
 **Table of Contents**
 
@@ -193,6 +198,27 @@ Example parsed CSA header structure:
 Each tag is a plain dict. For type checkers and editors, `read()` returns `dict[str, CsaTag]`: `CsaTag` is a
 `TypedDict` with the keys `VR`, `VM` and `value`, importable from `csa_header`.
 
+### Reading the MR Protocol
+
+Siemens files keep the MR protocol in different places, depending on the scanner's software version and on how the file
+was exported. `read_protocol()` looks in each of them and returns the parsed protocol:
+
+```python
+>>> from csa_header import read_protocol
+>>>
+>>> protocol = read_protocol(dcm)
+>>> protocol['tProtocolName']
+'localizer'
+>>> protocol['sSliceArray']['lSize']
+13
+```
+
+It returns `None` if the file holds no protocol in those places, and raises `CsaReadError` if the protocol, or the
+series header that should hold it, is corrupted.
+
+**New in version 2.6.0.** Earlier versions need a different call for V-series and XA Enhanced files, and cannot find the
+protocol of classic XA files.
+
 ### Working with XA Enhanced DICOMs
 
 XA Enhanced DICOMs (syngo MR XA30, XA60 and later) have no binary CSA headers, so `CsaHeader.from_dicom()` returns
@@ -212,20 +238,8 @@ which `CsaAsciiHeader.from_dicom()` reads:
 13
 ```
 
-The protocol is parsed the same way as the `MrPhoenixProtocol` value of a V-series series header, so one function can
-read protocol values from both:
-
-```python
->>> from csa_header import CsaAsciiHeader, CsaHeader
->>>
->>> def read_protocol(dcm):
-...     """Return the parsed MR protocol of a Siemens DICOM, or None."""
-...     series_header = CsaHeader.from_dicom(dcm, 'series')
-...     if series_header is not None:
-...         return series_header.read().get('MrPhoenixProtocol', {}).get('value')
-...     protocol_header = CsaAsciiHeader.from_dicom(dcm)
-...     return protocol_header.parsed if protocol_header is not None else None
-```
+The protocol is parsed the same way as the `MrPhoenixProtocol` value of a V-series series header. If your files come in
+more than one format, use [`read_protocol()`](#reading-the-mr-protocol) instead.
 
 ## Advanced Usage
 
@@ -319,6 +333,8 @@ From `csa_header`:
   `read(parse_protocol=False)` to leave a series header's protocol as text. The result stays a plain dict that maps each
   tag's name to a dict with the keys `VR`, `VM` and `value`.
 - `CsaAsciiHeader`: create it from protocol text or with `from_dicom()`, then use `parsed`, `parse()` or `n_slices`.
+- `read_protocol`: takes a pydicom dataset and returns its parsed MR protocol as a plain dict, or `None` if it finds
+  none. A minor release may teach it to look in more places, so a file that gives `None` today may give a protocol later.
 - `CsaTag` and `CsaValue`: the types of `read()`'s result, for type checkers.
 - `CsaError`, `CsaReadError` and `AscconvParseError`: each is a subclass of the one before it, and `CsaReadError` stays
   a `ValueError`.

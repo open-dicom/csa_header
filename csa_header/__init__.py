@@ -11,6 +11,7 @@ from csa_header.__about__ import __version__
 from csa_header.ascii import AscconvParseError, CsaAsciiHeader
 from csa_header.exceptions import CsaError, CsaReadError
 from csa_header.header import CsaHeader
+from csa_header.protocol import read_protocol
 from csa_header.tags import CsaTag, CsaValue
 
 # The README's "Public API" section promises these names until the next major version.
@@ -23,4 +24,5 @@ __all__ = [
     "CsaTag",
     "CsaValue",
     "__version__",
+    "read_protocol",
 ]

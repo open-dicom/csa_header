@@ -26,6 +26,7 @@ PUBLIC_NAMES = {
         "CsaTag",
         "CsaValue",
         "__version__",
+        "read_protocol",
     },
     "csa_header.ascii": {"AscconvParseError", "CsaAsciiHeader", "parse_ascconv", "parse_ascconv_text"},
 }

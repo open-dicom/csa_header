@@ -81,6 +81,8 @@ class CsaAsciiHeader:
         protocol, already parsed, is the value of the series header's
         ``MrPhoenixProtocol`` tag:
         ``CsaHeader.from_dicom(dcm, 'series').read()['MrPhoenixProtocol']['value']``.
+        :func:`csa_header.read_protocol` reads the protocol of both formats, and
+        of classic XA DICOMs, for which this method returns None.
 
         Parameters
         ----------
@@ -109,6 +111,30 @@ class CsaAsciiHeader:
         >>> if protocol_header:
         ...     n_slices = protocol_header.parsed['sSliceArray']['lSize']
         """
+        protocol = cls._find_xa_enhanced_protocol(dcm_data)
+        return None if protocol is None else cls(protocol)
+
+    @classmethod
+    def _find_xa_enhanced_protocol(cls, dcm_data: pydicom.Dataset) -> str | bytes | None:
+        """
+        Return the protocol text of a Siemens XA Enhanced DICOM dataset.
+
+        Parameters
+        ----------
+        dcm_data : pydicom.Dataset
+            DICOM dataset that may hold an XA Enhanced protocol
+
+        Returns
+        -------
+        str, bytes or None
+            The text, which may be empty, or None if the dataset holds no XA
+            Enhanced protocol
+
+        Raises
+        ------
+        CsaReadError
+            The protocol's sequence cannot be decoded, or the protocol is not text
+        """
         shared_groups = dcm_data.get("SharedFunctionalGroupsSequence")
         if not shared_groups:
             return None
@@ -126,14 +152,36 @@ class CsaAsciiHeader:
         if not isinstance(protocol_sequence, Sequence) or not protocol_sequence:
             return None
 
-        protocol = cls._get_xa_private_value(protocol_sequence[0], cls.XA_PROTOCOL_OFFSET)
-        if protocol is None:
-            return None
-        if not isinstance(protocol, (str, bytes)):
-            message = messages.NON_TEXT_PROTOCOL.format(type_name=type(protocol).__name__)
-            raise CsaReadError(message)
+        return cls._find_xa_protocol_text(protocol_sequence[0])
 
-        return cls(protocol)
+    @classmethod
+    def _find_xa_protocol_text(cls, dataset: pydicom.Dataset) -> str | bytes | None:
+        """
+        Return the protocol text in a dataset's own Siemens XA SDS block.
+
+        Parameters
+        ----------
+        dataset : pydicom.Dataset
+            A classic XA dataset, or the item of an XA Enhanced dataset's MR
+            protocol sequence
+
+        Returns
+        -------
+        str, bytes or None
+            The text, which may be empty, or None if the dataset has no SDS
+            block or the block has no protocol
+
+        Raises
+        ------
+        CsaReadError
+            The protocol is not text
+        """
+        protocol = cls._get_xa_private_value(dataset, cls.XA_PROTOCOL_OFFSET)
+        if protocol is None or isinstance(protocol, (str, bytes)):
+            return protocol
+
+        message = messages.NON_TEXT_PROTOCOL.format(type_name=type(protocol).__name__)
+        raise CsaReadError(message)
 
     @classmethod
     def _get_xa_private_value(cls, dataset: pydicom.Dataset, element_offset: int) -> Any:

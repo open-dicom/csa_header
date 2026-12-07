@@ -29,10 +29,9 @@ TRUNCATED_HEADER: str = (
     "This indicates a truncated or corrupted CSA header."
 )
 
-TYPE_1_NOT_SUPPORTED: str = (
+NO_TYPE_2_IDENTIFIER: str = (
     "{error}\n"
-    "The header does not start with 'SV10', so it may be a CSA type 1 header. "
-    "CSA type 1 headers are not supported."
+    "The data does not start with 'SV10', so it was read as a CSA type 1 header, but it may not be a CSA header at all."
 )
 
 NON_BYTES_HEADER: str = (
@@ -50,4 +49,8 @@ NON_TEXT_PROTOCOL: str = (
 
 NUMERIC_PROTOCOL: str = (
     "CSA tag {name!r} (#{i_tag}) holds the number {value}, but an ASCCONV protocol is one text value."
+)
+
+NON_TEXT_PROTOCOL_VALUE: str = (
+    "CSA tag {name!r} holds a value of type {type_name}, but an ASCCONV protocol is one text value."
 )
