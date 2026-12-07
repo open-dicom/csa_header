@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-07
+
 ### Added
 - **`CsaHeader.read(parse_protocol=False)`** leaves the `MrPhoenixProtocol` tag's value as text. One protocol line that
   cannot be parsed makes `read()` fail for the whole series header; with this argument the other tags are returned. What
@@ -402,7 +404,8 @@ Potential features for future releases:
 
 ---
 
-[Unreleased]: https://github.com/open-dicom/csa_header/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/open-dicom/csa_header/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/open-dicom/csa_header/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/open-dicom/csa_header/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/open-dicom/csa_header/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/open-dicom/csa_header/compare/v2.2.0...v2.3.0
