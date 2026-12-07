@@ -10,6 +10,7 @@ import pydicom
 from pydicom.dataset import Dataset
 from pydicom.sequence import Sequence
 from pydicom.uid import ImplicitVRLittleEndian
+from pydicom.values import convert_SQ
 
 from csa_header import CsaAsciiHeader, CsaHeader
 from csa_header.exceptions import CsaReadError
@@ -237,14 +238,23 @@ NESTED_SEQUENCE_START = encode_implicit_vr_element(*ITEM_TAG, b"", UNDEFINED_LEN
     SDS_GROUP, 0x10FE, b"", UNDEFINED_LENGTH
 )
 
-#: Protocol sequences pydicom cannot decode, by the exception it raises for each.
+#: Protocol sequences pydicom cannot decode, by the exception it raises for each. Later versions may decode some.
 UNDECODABLE_SEQUENCES = {
     OSError: b"\x01\x02\x03",
     struct.error: b"\xff" * 64,
-    # An item whose Specific Character Set has a NUL byte in its name
+    # An item whose Specific Character Set has a NUL byte in its name, which pydicom 3.1 only warns about
     ValueError: encode_implicit_vr_element(*ITEM_TAG, encode_implicit_vr_element(0x0008, 0x0005, b"ISO_IR\x00100")),
     RecursionError: NESTED_SEQUENCE_START * CRAFTED_NESTING_DEPTH,
 }
+
+
+def can_pydicom_decode(sequence_bytes: bytes) -> bool:
+    """Return whether the installed pydicom decodes bytes as an implicit VR little endian sequence."""
+    try:
+        convert_SQ(sequence_bytes, True, True)
+    except tuple(UNDECODABLE_SEQUENCES):
+        return False
+    return True
 
 
 class CsaAsciiHeaderFromDicomUnexpectedValueTestCase(TestCase):
@@ -254,6 +264,8 @@ class CsaAsciiHeaderFromDicomUnexpectedValueTestCase(TestCase):
         """Test that whatever pydicom raises for the sequence's bytes becomes a CsaReadError."""
         for pydicom_error, sequence_bytes in UNDECODABLE_SEQUENCES.items():
             with self.subTest(pydicom_error=pydicom_error.__name__):
+                if can_pydicom_decode(sequence_bytes):
+                    self.skipTest(f"pydicom {pydicom.__version__} decodes these bytes")
                 shared_group = Dataset()
                 sds_block = shared_group.private_block(SDS_GROUP, SDS_CREATOR, create=True)
                 sds_block.add_new(PROTOCOL_SEQUENCE_OFFSET, "UN", sequence_bytes)

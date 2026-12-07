@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **csa_header no longer refuses pydicom 4.0 and later.** The requirement is now `pydicom>=2.2.0`, without an upper bound.
+  Nothing breaks today, but projects that test against pydicom's development version could not have installed csa_header
+  once that version became 4.0. Our own tests now run against it every week, to find a breaking change before its release.
+
 ## [2.5.0] - 2026-12-07
 
 ### Added
