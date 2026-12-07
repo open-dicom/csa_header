@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`csa_header.read_protocol(dcm)`** returns the parsed MR protocol of a Siemens DICOM, or `None` if there is none. It
+  looks in the series header, then where XA Enhanced files keep the protocol, then where classic XA files do, so you don't
+  need to know which format a file has.
+- **Classic XA files are supported**, through `read_protocol()`. These are XA files that were not exported as Enhanced.
+  They have no CSA headers and no shared functional groups, so both `from_dicom()` methods still return `None` for them.
+- **`read_protocol()` also reads the `MrProtocol` tag**, where syngo MR VA and early VB versions keep the protocol in the
+  series header. `CsaHeader.read()` still returns that tag's value as text.
 - **CSA type 1 headers are read.** These are the headers of older scanners, without the `SV10` prefix. csa_header took an
   item's length from the wrong field, so it failed on the one real type 1 file we know of, from a Sonata scanner with
   software version VA15A. It now reads all 21 tags of that file's image header and all 37 of its series header. The rule

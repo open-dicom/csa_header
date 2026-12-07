@@ -50,3 +50,7 @@ NON_TEXT_PROTOCOL: str = (
 NUMERIC_PROTOCOL: str = (
     "CSA tag {name!r} (#{i_tag}) holds the number {value}, but an ASCCONV protocol is one text value."
 )
+
+NON_TEXT_PROTOCOL_VALUE: str = (
+    "CSA tag {name!r} holds a value of type {type_name}, but an ASCCONV protocol is one text value."
+)

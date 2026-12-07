@@ -1,6 +1,6 @@
 {
   "title": "csa_header: Parse CSA header information from Siemens MRI acquisitions",
-  "description": "A Python library for parsing Siemens CSA header information from MRI acquisitions. It reads CSA headers of both types and the ASCCONV protocol embedded in them, and the MR protocol of syngo MR XA30 and later Enhanced DICOMs.",
+  "description": "A Python library for parsing Siemens CSA header information from MRI acquisitions. It reads CSA headers of both types and the ASCCONV protocol embedded in them, and the MR protocol of syngo MR XA DICOMs, both Enhanced and classic.",
   "creators": [
     {
       "name": "Baratz, Zvi",

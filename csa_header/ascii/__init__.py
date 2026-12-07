@@ -1,5 +1,5 @@
 """
-Parse the ASCCONV protocol text found in CSA series headers and XA Enhanced DICOMs.
+Parse the ASCCONV protocol text found in CSA series headers and XA DICOMs.
 """
 
 from csa_header.ascii.ascconv import AscconvParseError, parse_ascconv, parse_ascconv_text
